@@ -1,0 +1,72 @@
+# Coding challenges: the iOS app's 8 algorithm classics plus the Android
+# app's 4 topic challenges. `topic` is optional: an algorithm classic belongs
+# to no single topic. Ids follow the iOS app ("ch-...").
+#
+# Personal state (done? your solution notes?) is NOT here: content is the
+# same for everyone. Each learner's attempt is their own row (Phase 2).
+
+challenges:
+  - id: ch-two-sum
+    title: Two Sum
+    difficulty: BEGINNER
+    description: "Return the indices of the two numbers in a list that add up to a target, in one pass with a hash map."
+
+  - id: ch-reverse-string
+    title: Reverse a String
+    difficulty: BEGINNER
+    description: "Reverse a string in place with two pointers, then think about Unicode grapheme clusters."
+
+  - id: ch-fizzbuzz
+    title: FizzBuzz
+    difficulty: BEGINNER
+    description: "Print 1 to 100, replacing multiples of 3, 5 and 15. Then make the rules data instead of if-statements."
+
+  - id: ch-kotlin-collections
+    title: Kotlin collection transforms
+    difficulty: BEGINNER
+    topic: android-kotlin-collections
+    description: "Use map, filter, groupBy and fold to summarize learning data."
+
+  - id: ch-valid-parens
+    title: Valid Parentheses
+    difficulty: INTERMEDIATE
+    description: "Check that every bracket in a string is closed in the right order, using a stack."
+
+  - id: ch-merge-intervals
+    title: Merge Intervals
+    difficulty: INTERMEDIATE
+    description: "Merge all overlapping intervals after sorting them by start."
+
+  - id: ch-group-anagrams
+    title: Group Anagrams
+    difficulty: INTERMEDIATE
+    description: "Group words that are anagrams of each other with a map keyed by sorted letters."
+
+  - id: ch-compose-state
+    title: Compose state hoisting
+    difficulty: INTERMEDIATE
+    topic: android-compose-state
+    description: "Refactor a stateful form into stateless composables and event callbacks."
+
+  - id: ch-sql-index
+    title: PostgreSQL indexing
+    difficulty: INTERMEDIATE
+    topic: be-pg-indexing
+    description: "Choose indexes for a query-heavy notes table, and prove each one with EXPLAIN ANALYZE."
+
+  - id: ch-lru-cache
+    title: LRU Cache
+    difficulty: ADVANCED
+    topic: sd-cache-eviction
+    description: "Build a least-recently-used cache with O(1) get and put, using a hash map and a linked list."
+
+  - id: ch-level-order
+    title: Binary Tree Level Order Traversal
+    difficulty: ADVANCED
+    description: "Return a binary tree's values level by level with a breadth-first queue."
+
+  - id: ch-cache-design
+    title: Feed cache strategy
+    difficulty: ADVANCED
+    topic: sd-cache-strategies
+    description: "Design cache invalidation for a high-traffic learning feed."

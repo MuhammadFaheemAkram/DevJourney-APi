@@ -1,0 +1,265 @@
+# DevJourney API
+
+The backend for the **DevJourney** learning-hub apps:
+- Android: Compose, MVVM, Room, Hilt;
+- iOS: SwiftUI, SwiftData.
+
+It is the 6th backend in the series (after SpendWise, Evently, Momentum and ConnectHub). Like the last three, it is **async**: FastAPI, SQLAlchemy `AsyncSession`, asyncpg, PostgreSQL and Alembic. It runs on port **8008**.
+
+- Plan and phases: [docs/ROADMAP.md](docs/ROADMAP.md)
+- What each phase built: [docs/PHASE_1_SUMMARY.md](docs/PHASE_1_SUMMARY.md)
+- Every concept so far, in one place: [docs/LEARNING_NOTES.md](docs/LEARNING_NOTES.md)
+
+**Status:** Phase 1 of 8 is done (foundation, accounts, the published catalog). See the roadmap for what comes next.
+
+---
+
+## The catalog: what it is, and why both apps share one
+
+You asked for this section, because "catalog" is the main new idea of this project. Here it is in plain words.
+
+### 1. Two kinds of data in a learning app
+
+Open DevJourney on either phone and you see two very different kinds of data mixed together on the same screens.
+
+| | **Catalog** (shared content) | **Personal state** (yours) |
+| --- | --- | --- |
+| Examples | The "Android Developer" roadmap, its sections, the topic "Room", its objectives, a link to the Room docs, the "Two Sum" challenge | "I completed Room on Tuesday", "I bookmarked this link", my notes, my goals, my solution to Two Sum |
+| Who writes it | A small team of editors (today: us, in YAML files) | The learner, from the app |
+| Who reads it | **Every** learner, the same for everyone | Only that learner |
+| How often it changes | Rarely, in batches (a new topic, a typo fix) | All the time |
+| Android analogy | The content of a **Play Store app listing**: same for everyone | Your **purchase history**: yours only |
+
+**The catalog is the first column:** the roadmaps, sections, topics, resources and challenges. It is like the course list of a university: the same booklet for every student. Which courses *you* passed is personal state, kept elsewhere and linked to the booklet by ids.
+
+Phase 1 builds the catalog. Phase 2 adds personal state on top (progress, bookmarks, notes, challenge attempts), each row pointing at a catalog id.
+
+### 2. What the two apps had before
+
+Both apps were built offline with fake, bundled data. Each one invented its own catalog:
+
+| | Android app | iOS app |
+| --- | --- | --- |
+| Roadmaps | Android, Backend, AI, System Design | **iOS**, Backend, AI, System Design |
+| Ids | `roadmap-android` style | `ios`, `ios-swift-optionals` style |
+| Topics | 23, larger, **with** objectives | 41, smaller, **without** objectives |
+| Sections | Only a text field on each topic | Same |
+| Resources / challenges | 6 / 4 | 10 / 8 |
+
+And in both apps, **shared content and personal state lived in the same rows**:
+- iOS stores `isCompleted` and `isBookmarked` **on the topic row itself**;
+- Android stores challenge `status` and `solutionNotes` on the challenge row;
+- Android's **Refresh** button re-seeds the catalog, and because the personal state sits in the same tables, it **wipes your progress** and brings back deleted notes.
+
+That is fine for a demo with one fake user. It cannot work with a server and real users: "Room is completed" can't be a property of the topic Room, because Sara completed it and Omar didn't.
+
+### 3. What we built: one catalog, five roadmaps, for both apps
+
+The server keeps **one catalog** that merges what both apps had:
+
+| Roadmap | Category | Sections | Topics | Estimate |
+| --- | --- | --- | --- | --- |
+| Android Developer | MOBILE | 7 | 19 | 785 min (14 h) |
+| iOS Developer | MOBILE | 7 | 17 | 740 min (13 h) |
+| Backend Developer | BACKEND | 4 | 10 | 435 min (8 h) |
+| AI Engineering | AI | 5 | 11 | 495 min (9 h) |
+| System Design | SYSTEM_DESIGN | 4 | 10 | 400 min (7 h) |
+| **Total** | | **27** | **67** | + 24 resources, 12 challenges |
+
+How the merge was done:
+- **Every iOS id is kept** (`ios-swift-optionals`, `res-swift-tour`, `ch-two-sum` …), so the iOS app's integration later is a small mapping. A test (`tests/test_content.py`) guards this.
+- **Android's topics were split** to the same size as the iOS ones (30–50 minutes each), and got ids in the same style (`android-kotlin-null-safety`, `android-room`).
+- **Every topic has objectives** (Android had them, iOS didn't), because they make Topic Detail useful.
+- The shared roadmaps (Backend, AI, System Design) were combined, then a few topics were added where a learner would clearly miss them (`be-fastapi-async`, `be-pg-transactions`, `ai-prompt-evals`, `ai-langchain`, `ai-mcp`, `sd-scale-estimation`, `sd-queues-retries`).
+- **Sections are real rows** with ids, not repeated text. That also fixes a bug: Android had two different sections both called "App architecture", and grouping by text merged them.
+- **Estimates are computed**, not typed: a roadmap's hours are the sum of its topics' minutes, rounded up. They can't drift out of date.
+- **No personal fields** in the catalog: no `isCompleted`, no `isBookmarked`. A test checks the JSON for them.
+
+### 4. Why merge instead of one catalog per app?
+
+The alternative was two catalogs: an "Android catalog" served to Android, an "iOS catalog" served to iOS. We chose one, for these reasons:
+
+1. **One copy to maintain.** Backend, AI and System Design are the same subjects on both platforms. With two catalogs, every typo fix, new link or new topic would be done twice, and the two copies would slowly drift apart (they already had: 23 vs 41 topics, 6 vs 10 resources).
+2. **Your progress follows you, not your phone.** Personal state points at catalog ids. If both apps use the same ids, completing "Indexing" on an iPhone shows as completed on an Android tablet. With two catalogs, `be-pg-indexing` on iOS and some other id on Android would be two unrelated topics.
+3. **Both apps get all five roadmaps.** An Android developer can also learn iOS, and vice versa. The app **preselects its own platform's roadmap** (the `selectedRoadmapId` setting, which Android already had), so nothing feels foreign.
+4. **The server can do things neither app could:** versioned releases (section 5), one search index (Phase 6), one learning graph with prerequisites across roadmaps, e.g. "SQL before RAG pipelines" (Phase 5).
+5. **It is how real products work.** Duolingo, Coursera and the Play Store keep one content catalog and many clients. The client chooses what to *show*; the server owns what *exists*.
+
+What it costs: each app needs a small mapping in its integration phase (8A), and Android's ids change. We pay that once. The two-catalog cost would be paid on every edit, forever.
+
+### 5. How the catalog is edited and published: content as code
+
+The catalog lives in this repo as **YAML files**, reviewed like code:
+
+```
+content/
+  roadmaps/01-android.yaml        one roadmap per file: sections → topics → resources
+  roadmaps/02-ios.yaml
+  roadmaps/03-backend.yaml
+  roadmaps/04-ai.yaml
+  roadmaps/05-system-design.yaml
+  challenges.yaml                 challenges, each optionally linked to a topic
+```
+
+Publishing goes through one script:
+
+```bash
+.venv/bin/python -m scripts.import_content --check
+```
+
+```bash
+.venv/bin/python -m scripts.import_content --note "Fix Room objectives"
+```
+
+1. **Check** (`app/domain/content.py`). Pydantic validates every file: no unknown keys (a typo like `objective:` is caught), slug ids, `https://` links only, 1–6 objectives, ids unique across all files, challenges pointing at real topics. It reports **every** problem at once, each with its file name, like a compiler.
+2. **Compare.** The content gets a fingerprint (a SHA-256 hash of its normalized form). If it equals the newest release's fingerprint, nothing happens: running the import twice is safe.
+3. **Publish** (`app/services/catalog_import.py`), all in **one database transaction**:
+   - insert or update every row (`INSERT … ON CONFLICT DO UPDATE`);
+   - delete rows that are no longer in the files;
+   - write a new numbered release (`catalog_releases`: 1, 2, 3 …).
+
+   Apps reading during the publish see either the old catalog or the new one, never a half-written mix: PostgreSQL only shows a transaction's changes once it commits.
+
+A **release** is to the catalog what a version is to an app on the store: an immutable, numbered snapshot. Phase 4 adds an editor workflow (drafts, review, a diff preview) and "what changed since release N" deltas on top of this.
+
+### 6. How the apps download it: HTTP caching
+
+The catalog is the same for everyone and changes rarely, so it is built for caching:
+
+```
+GET /api/v1/catalog
+→ 200   ETag: "catalog-r1-f1"   Cache-Control: public, max-age=300   X-Catalog-Release: 1
+        { "release": 1, "roadmaps": [...], "resources": [...], "challenges": [...] }   (~32 KB)
+
+GET /api/v1/catalog   If-None-Match: "catalog-r1-f1"
+→ 304 Not Modified   (no body)
+```
+
+- The **ETag** names the release (`r1`) and the JSON format version (`f1`, bumped if the response shape ever changes).
+- The app saves the ETag next to its local copy. On start or pull-to-refresh it sends it back. **304** means "you are up to date" (nothing to download); **200** means "here is the new release": replace the local catalog tables in one Room/SwiftData transaction.
+- `Cache-Control: public` lets a CDN or nginx cache it too (Phase 8).
+- On the server, each release is turned into JSON **once** and kept in memory, so serving the catalog costs one tiny query ("what is the newest release?"). A test counts the queries.
+
+So the apps keep working fully offline, as today, and the network is only used to refresh the content.
+
+---
+
+## Quick Start
+
+Requirements: Python 3.15, PostgreSQL 18 (Postgres.app). The `.env` file holds the database URLs, the JWT secret and the demo password; it is git-ignored and never printed.
+
+```bash
+python3.15 -m venv .venv
+```
+
+```bash
+.venv/bin/pip install -r requirements-dev.txt
+```
+
+```bash
+.venv/bin/alembic upgrade head
+```
+
+```bash
+.venv/bin/python -m scripts.seed_demo_data
+```
+
+```bash
+.venv/bin/uvicorn app.main:app --reload --port 8008
+```
+
+Then open http://127.0.0.1:8008/docs. The demo learner is `demo@devjourney.app`; the password is `DEMO_USER_PASSWORD` in `.env`.
+
+Tests use their own database (`TEST_DATABASE_URL`):
+
+```bash
+.venv/bin/python -m pytest -q
+```
+
+```bash
+.venv/bin/python -m pyflakes app tests scripts alembic
+```
+
+---
+
+## API (Phase 1)
+
+Paths sit under `/api/v1` (except the health checks). Errors use one shape: `{"code", "detail", "errors"?, "requestId"}`.
+
+| Method | Path | Auth | What it does |
+| --- | --- | --- | --- |
+| POST | `/auth/register` | – | Create an account (+ default settings). Rate limited per IP |
+| POST | `/auth/login` | – | Form login → access + refresh token. Send `X-Installation-Id` |
+| POST | `/auth/refresh` | – | Rotate the refresh token (reuse kills the family) |
+| POST | `/auth/logout` | – | Revoke the session (always 204) |
+| GET / PATCH | `/me` | ✓ | Your profile; PATCH changes the name |
+| GET | `/me/devices` | ✓ | Your signed-in devices |
+| PUT / DELETE | `/me/devices/{installationId}` | ✓ | Register / forget a device (push token comes in Phase 7) |
+| GET / PATCH | `/settings` | ✓ | Time zone, reminder on/off + time (`"HH:MM"`), selected roadmap |
+| GET | `/catalog` | – | The whole published catalog (cached, see above) |
+| GET | `/roadmaps`, `/roadmaps/{id}` | – | Roadmap cards with computed counts and hours; one roadmap with sections and topics |
+| GET | `/topics/{id}` | – | One topic: objectives, resources, challenges, previous/next topic |
+| GET | `/resources?type=&topicId=` | – | Resources, filtered |
+| GET | `/challenges?difficulty=&topicId=` | – | Challenges, filtered |
+| GET | `/health`, `/ready` (no `/api/v1` prefix) | – | Liveness; readiness checks the database |
+
+**Which settings live on the server?** Only what the server needs or what should follow you to another device: time zone (for streaks and reminders), reminder on/off and time, selected roadmap. Theme, dynamic color and "first launch done" stay on the device, because they are about that phone, not about you.
+
+---
+
+## Project Structure
+
+```
+app/
+  main.py                  FastAPI app, middleware, error handlers, lifespan
+  core/                    config, async database, security (JWT, argon2), errors,
+                           request-id middleware, rate limits, clock, http_cache (ETag/304)
+  domain/content.py        the content files' rules (pure Python, no database)
+  models/                  SQLAlchemy tables: accounts + catalog + catalog_releases
+  schemas/                 Pydantic request/response shapes (camelCase on the wire)
+  repositories/            small query helpers for users, tokens, devices
+  services/                the use cases: auth, account/settings, devices,
+                           catalog_import (publish), catalog_service (read + snapshot)
+  api/                     routes + dependencies (DbSession, CurrentUser, services)
+content/                   the catalog, as YAML (see "The catalog")
+scripts/                   import_content.py, seed_demo_data.py
+alembic/                   migrations
+tests/                     73 tests against a real PostgreSQL test database
+docs/                      roadmap, phase summaries, learning notes
+```
+
+The layers are the same as ConnectHub's: **route → service → repository/SQL → database**. Android analogy: route = the screen's ViewModel entry point, service = a use case, repository = a DAO.
+
+---
+
+## One Request, Start to Finish: `GET /api/v1/topics/be-pg-indexing`
+
+1. The **request-id middleware** gives the request an id (also returned as `X-Request-ID`, and logged).
+2. FastAPI matches the route and builds `CatalogService` with a fresh `AsyncSession`.
+3. `service.snapshot()` runs one query: the newest release number. If a snapshot for that release is already in memory, it is reused. If not, one coroutine builds it (an `asyncio.Lock` makes the others wait instead of all building it) inside a `REPEATABLE READ` transaction, so the five table reads see the same release.
+4. `find_topic()` looks the topic up in the snapshot's dictionaries: no further SQL. Unknown → `404 NOT_FOUND`.
+5. If the client sent `If-None-Match` with the current ETag → `304` with no body. Otherwise → `200` with the topic, its section and roadmap titles, resources, challenges and the previous/next topic ids, plus the cache headers.
+
+---
+
+## Design Decisions (Phase 1)
+
+- **One merged catalog** for both apps (see above).
+- **Content as code (YAML in git)** instead of an admin UI first: reviewable diffs, history for free, no UI to build yet. Phase 4 adds the editor API.
+- **The publish is idempotent** (a content hash) and **serialized** (a PostgreSQL advisory lock, so two imports at once queue instead of both writing release N).
+- **A composite foreign key** `topics(section_id, roadmap_id) → sections(id, roadmap_id)`: the database itself refuses a topic whose roadmap disagrees with its section's. It is `DEFERRABLE INITIALLY DEFERRED` (checked at COMMIT), so moving a section to another roadmap in one import works.
+- **Objectives as a PostgreSQL `TEXT[]`** with `CHECK (cardinality BETWEEN 1 AND 6)`: a short ordered list that is always read with its topic doesn't need its own table.
+- **Strong ETag per release**, not per response body: the release number already identifies the content, so no hashing on each request.
+- **Snapshot per release, in memory.** A cache keyed by version never needs invalidating: release 2 simply gets a new key.
+- **Wall-clock reminder time** (`"20:30"`, no date, no zone) + an IANA time zone: "remind me at 8:30 pm" must stay 8:30 pm after daylight-saving changes.
+- **PATCH `/settings` knows "left out" from "null"** (`model_fields_set`): leaving `selectedRoadmapId` out keeps it, sending `null` clears it. `null` for a required field is refused with 422.
+
+---
+
+## Exercises
+
+1. Add a sixth roadmap file (e.g. `06-devops.yaml`), run `--check`, then publish it. Which tests break, and why? What ETag does `/catalog` return now?
+2. Introduce a mistake in two different files at once (a typo'd key and an `http://` link). Confirm `--check` reports both.
+3. In `psql`, try to `UPDATE topics SET roadmap_id = 'ios' WHERE id = 'android-room'` and `COMMIT`. Which constraint stops you, and when?
+4. Why does `/roadmaps/cobol` return 404 even when the request carries the current ETag? What could go wrong if it returned 304?
+5. Run two `import_content` commands with different notes at the same moment. What do you expect, and what protects it?

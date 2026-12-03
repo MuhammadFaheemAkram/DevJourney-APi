@@ -1,0 +1,32 @@
+"""
+All models in one place. Importing this package registers every table on
+Base.metadata, which Alembic and the tests need.
+"""
+
+from app.models.base import Base
+from app.models.catalog import CatalogRelease, Challenge, Resource, Roadmap, Section, Topic
+from app.models.device import Device
+from app.models.enums import Difficulty, Platform, ResourceType, RoadmapCategory
+from app.models.rate_limit import RateLimitCounter
+from app.models.refresh_token import RefreshToken
+from app.models.user import User
+from app.models.user_settings import UserSettings
+
+__all__ = [
+    "Base",
+    "CatalogRelease",
+    "Challenge",
+    "Device",
+    "Difficulty",
+    "Platform",
+    "RateLimitCounter",
+    "RefreshToken",
+    "Resource",
+    "ResourceType",
+    "Roadmap",
+    "RoadmapCategory",
+    "Section",
+    "Topic",
+    "User",
+    "UserSettings",
+]

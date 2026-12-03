@@ -1,0 +1,169 @@
+# The Backend roadmap. Both apps had one: the iOS app's small topics (ids
+# kept) with the Android app's objectives, plus two topics only the Android
+# descriptions mentioned (async handlers, transactions).
+
+id: backend
+title: Backend Developer
+category: BACKEND
+description: "Design APIs, persist data, containerize services and ship backend systems with Python, FastAPI, PostgreSQL and Docker."
+
+sections:
+  - id: be-python
+    title: Python
+    topics:
+      - id: be-python-syntax
+        title: Syntax & Types
+        difficulty: BEGINNER
+        estimatedMinutes: 40
+        description: "Core Python syntax, data structures and type hints."
+        objectives:
+          - "Write typed functions"
+          - "Use lists, dicts and sets"
+          - "Structure code in modules"
+        resources:
+          - id: res-python-tutorial
+            title: The Python Tutorial
+            type: DOCUMENTATION
+            url: "https://docs.python.org/3/tutorial/"
+            source: Python.org
+            description: "The official introduction to Python."
+
+      - id: be-python-venv
+        title: Virtual Environments
+        difficulty: BEGINNER
+        estimatedMinutes: 25
+        description: "Isolate dependencies with venv and manage packages with pip."
+        objectives:
+          - "Create and activate a virtual environment"
+          - "Pin dependencies in requirements files"
+          - "Keep secrets out of the repository"
+        resources:
+          - id: res-python-venv
+            title: venv documentation
+            type: DOCUMENTATION
+            url: "https://docs.python.org/3/library/venv.html"
+            source: Python.org
+            description: "How virtual environments work."
+
+  - id: be-fastapi
+    title: FastAPI
+    topics:
+      - id: be-fastapi-routing
+        title: Routing & Pydantic
+        difficulty: INTERMEDIATE
+        estimatedMinutes: 50
+        description: "Define endpoints and validate request and response bodies with Pydantic."
+        objectives:
+          - "Create routes"
+          - "Validate schemas with Pydantic"
+          - "Return consistent errors"
+        resources:
+          - id: res-fastapi-docs
+            title: FastAPI documentation
+            type: DOCUMENTATION
+            url: "https://fastapi.tiangolo.com/"
+            source: FastAPI
+            description: "Official FastAPI documentation."
+
+      - id: be-fastapi-di
+        title: Dependency Injection
+        difficulty: INTERMEDIATE
+        estimatedMinutes: 40
+        description: "Share resources and enforce authentication with FastAPI dependencies."
+        objectives:
+          - "Write dependencies"
+          - "Protect routes with an auth dependency"
+          - "Override dependencies in tests"
+
+      - id: be-fastapi-async
+        title: Async Endpoints
+        difficulty: INTERMEDIATE
+        estimatedMinutes: 45
+        description: "The event loop, async def handlers, and keeping blocking work off the loop."
+        objectives:
+          - "Explain what await does"
+          - "Choose between def and async def"
+          - "Move CPU-heavy work to a thread"
+
+  - id: be-postgresql
+    title: PostgreSQL
+    topics:
+      - id: be-pg-schema
+        title: Schema Design
+        difficulty: INTERMEDIATE
+        estimatedMinutes: 45
+        description: "Model relational data with tables, keys and constraints."
+        objectives:
+          - "Design tables"
+          - "Choose primary and foreign keys"
+          - "Enforce rules with constraints"
+        resources:
+          - id: res-postgres-tutorial
+            title: PostgreSQL tutorial
+            type: DOCUMENTATION
+            url: "https://www.postgresql.org/docs/current/tutorial.html"
+            source: PostgreSQL
+            description: "The official PostgreSQL tutorial."
+
+      - id: be-pg-indexing
+        title: Indexing & Query Plans
+        difficulty: ADVANCED
+        estimatedMinutes: 55
+        description: "Speed up queries with indexes and read EXPLAIN output."
+        objectives:
+          - "Use indexes"
+          - "Read EXPLAIN ANALYZE"
+          - "Spot sequential scans"
+        resources:
+          - id: res-postgres-index
+            title: Use The Index, Luke!
+            type: ARTICLE
+            url: "https://use-the-index-luke.com"
+            source: Markus Winand
+            description: "SQL indexing explained for developers."
+          - id: res-explain-depesz
+            title: explain.depesz.com
+            type: TOOL
+            url: "https://explain.depesz.com"
+            source: depesz
+            description: "Paste an EXPLAIN plan and see where the time goes."
+
+      - id: be-pg-transactions
+        title: Transactions & Locking
+        difficulty: ADVANCED
+        estimatedMinutes: 50
+        description: "Write joins inside transactions, and avoid lost updates with locks and isolation levels."
+        objectives:
+          - "Write joins"
+          - "Group writes in a transaction"
+          - "Prevent lost updates with row locks"
+
+  - id: be-docker
+    title: Docker
+    topics:
+      - id: be-docker-images
+        title: Images & Containers
+        difficulty: BEGINNER
+        estimatedMinutes: 40
+        description: "Package apps into images and run them as containers."
+        objectives:
+          - "Build images"
+          - "Run containers"
+          - "Keep images small"
+        resources:
+          - id: res-docker-get-started
+            title: Docker get started
+            type: DOCUMENTATION
+            url: "https://docs.docker.com/get-started/"
+            source: Docker
+            description: "Official introduction to images and containers."
+
+      - id: be-docker-compose
+        title: Docker Compose
+        difficulty: INTERMEDIATE
+        estimatedMinutes: 45
+        description: "Orchestrate multi-service local environments with Compose."
+        objectives:
+          - "Compose services"
+          - "Share networks and volumes"
+          - "Add health checks"

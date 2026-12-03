@@ -1,0 +1,134 @@
+# The System Design roadmap. The iOS app's small topics (ids kept) with the
+# Android app's objectives, plus capacity estimation and retries.
+
+id: system-design
+title: System Design
+category: SYSTEM_DESIGN
+description: "Reason about scalable, reliable distributed systems: scaling, caching, queues and load balancing."
+
+sections:
+  - id: sd-scalability
+    title: Scalability
+    topics:
+      - id: sd-scale-estimation
+        title: Back-of-the-Envelope Estimation
+        difficulty: BEGINNER
+        estimatedMinutes: 30
+        description: "Estimate requests per second, storage and bandwidth before choosing a design."
+        objectives:
+          - "Estimate load"
+          - "Estimate storage growth"
+          - "Identify bottlenecks"
+
+      - id: sd-scale-horizontal
+        title: Horizontal vs Vertical
+        difficulty: BEGINNER
+        estimatedMinutes: 35
+        description: "Scale up vs scale out, and the trade-offs of each."
+        objectives:
+          - "Choose scaling strategies"
+          - "Keep services stateless"
+          - "Explain the cost of scaling up"
+        resources:
+          - id: res-system-design-primer
+            title: The System Design Primer
+            type: ARTICLE
+            url: "https://github.com/donnemartin/system-design-primer"
+            source: Open Source
+            description: "Foundational system design reference."
+
+      - id: sd-scale-sharding
+        title: Sharding & Partitioning
+        difficulty: ADVANCED
+        estimatedMinutes: 55
+        description: "Split data across nodes to scale writes and storage."
+        objectives:
+          - "Pick a partition key"
+          - "Avoid hot partitions"
+          - "Plan for resharding"
+
+  - id: sd-caching
+    title: Caching
+    topics:
+      - id: sd-cache-strategies
+        title: Cache Strategies
+        difficulty: INTERMEDIATE
+        estimatedMinutes: 40
+        description: "Cache-aside, write-through and write-back patterns, and where to put each cache layer."
+        objectives:
+          - "Pick cache layers"
+          - "Handle invalidation"
+          - "Compare cache-aside and write-through"
+        resources:
+          - id: res-caching-patterns
+            title: Caching Strategies and How to Choose the Right One
+            type: ARTICLE
+            url: "https://codeahoy.com/2017/08/11/caching-strategies-and-how-to-choose-the-right-one/"
+            source: CodeAhoy
+            description: "The common caching patterns compared."
+
+      - id: sd-cache-eviction
+        title: Eviction Policies
+        difficulty: INTERMEDIATE
+        estimatedMinutes: 35
+        description: "Choose between LRU, LFU and TTL-based eviction."
+        objectives:
+          - "Compare LRU and LFU"
+          - "Define TTLs"
+          - "Size a cache"
+
+  - id: sd-queues
+    title: Queues
+    topics:
+      - id: sd-queues-brokers
+        title: Message Brokers
+        difficulty: INTERMEDIATE
+        estimatedMinutes: 45
+        description: "Decouple services with queues and pub/sub brokers."
+        objectives:
+          - "Use queues"
+          - "Compare queues and pub/sub"
+          - "Protect consumers with backpressure"
+
+      - id: sd-queues-delivery
+        title: Delivery Guarantees
+        difficulty: ADVANCED
+        estimatedMinutes: 50
+        description: "At-most-once, at-least-once and exactly-once semantics."
+        objectives:
+          - "Explain the three delivery guarantees"
+          - "Make consumers idempotent"
+          - "Deduplicate with message ids"
+
+      - id: sd-queues-retries
+        title: Retries & Dead-Letter Queues
+        difficulty: INTERMEDIATE
+        estimatedMinutes: 40
+        description: "Retry with backoff, and park poison messages in a dead-letter queue."
+        objectives:
+          - "Design retries with backoff and jitter"
+          - "Use a dead-letter queue"
+          - "Alert on stuck messages"
+
+  - id: sd-load-balancers
+    title: Load Balancers
+    topics:
+      - id: sd-lb-layers
+        title: L4 vs L7
+        difficulty: INTERMEDIATE
+        estimatedMinutes: 40
+        description: "Transport- vs application-layer load balancing and routing."
+        objectives:
+          - "Route traffic"
+          - "Compare L4 and L7 balancing"
+          - "Pick a balancing algorithm"
+
+      - id: sd-lb-health
+        title: Health Checks & Failover
+        difficulty: BEGINNER
+        estimatedMinutes: 30
+        description: "Detect unhealthy instances, route around them, and plan regional failover."
+        objectives:
+          - "Add health checks"
+          - "Separate liveness from readiness"
+          - "Plan failover"

@@ -1,0 +1,235 @@
+# The iOS roadmap. Taken from the iOS app's learning_seed.json: same ids,
+# sections, titles, difficulties and minutes. Objectives are new (the iOS
+# app had none; the Android app shows them on Topic Detail).
+
+id: ios
+title: iOS Developer
+category: MOBILE
+description: "Become a modern iOS engineer with Swift, SwiftUI, concurrency and SwiftData."
+
+sections:
+  - id: ios-swift
+    title: Swift Fundamentals
+    topics:
+      - id: ios-swift-optionals
+        title: Optionals & Unwrapping
+        difficulty: BEGINNER
+        estimatedMinutes: 30
+        description: "Model the absence of a value safely with optionals, if-let, guard and nil-coalescing."
+        objectives:
+          - "Unwrap optionals with if let and guard let"
+          - "Provide defaults with ??"
+          - "Avoid force unwrapping"
+        resources:
+          - id: res-swift-tour
+            title: "The Swift Programming Language: A Swift Tour"
+            type: DOCUMENTATION
+            url: "https://docs.swift.org/swift-book/documentation/the-swift-programming-language/guidedtour/"
+            source: Swift.org
+            description: "A guided tour of the Swift language."
+
+      - id: ios-swift-value-types
+        title: Structs vs Classes
+        difficulty: BEGINNER
+        estimatedMinutes: 25
+        description: "Understand value vs reference semantics and when to reach for each."
+        objectives:
+          - "Explain value and reference semantics"
+          - "Prefer structs for data models"
+          - "Know when a class is the right tool"
+
+      - id: ios-swift-protocols
+        title: Protocols & Generics
+        difficulty: INTERMEDIATE
+        estimatedMinutes: 45
+        description: "Write flexible, reusable code with protocol-oriented programming and generics."
+        objectives:
+          - "Define protocols with associated types"
+          - "Write generic functions and types"
+          - "Choose between some and any"
+
+  - id: ios-swiftui
+    title: SwiftUI
+    topics:
+      - id: ios-swiftui-views
+        title: Views & Modifiers
+        difficulty: BEGINNER
+        estimatedMinutes: 40
+        description: "Compose declarative UIs and understand how modifiers build up a view."
+        objectives:
+          - "Compose views from small pieces"
+          - "Understand modifier order"
+          - "Build layouts with stacks"
+        resources:
+          - id: res-swiftui-tutorials
+            title: Apple SwiftUI Tutorials
+            type: COURSE
+            url: "https://developer.apple.com/tutorials/swiftui"
+            source: Apple Developer
+            description: "Step-by-step official SwiftUI tutorials."
+
+      - id: ios-swiftui-state
+        title: State & Binding
+        difficulty: INTERMEDIATE
+        estimatedMinutes: 50
+        description: "Drive UI from state with @State, @Binding and the Observation framework."
+        objectives:
+          - "Own local state with @State"
+          - "Share state with @Binding"
+          - "Observe models with @Observable"
+
+      - id: ios-swiftui-navigation
+        title: NavigationStack & Routing
+        difficulty: INTERMEDIATE
+        estimatedMinutes: 45
+        description: "Build type-safe navigation with NavigationStack and value-based destinations."
+        objectives:
+          - "Navigate with NavigationStack and a path"
+          - "Use value-based navigationDestination"
+          - "Keep routing out of the views"
+
+  - id: ios-concurrency
+    title: Concurrency
+    topics:
+      - id: ios-concurrency-async
+        title: async / await
+        difficulty: INTERMEDIATE
+        estimatedMinutes: 50
+        description: "Write structured asynchronous code that reads top-to-bottom."
+        objectives:
+          - "Call and write async functions"
+          - "Handle errors with try await"
+          - "Start work with .task in SwiftUI"
+        resources:
+          - id: res-concurrency-book
+            title: "Swift Concurrency: Updating an App to Use async/await"
+            type: DOCUMENTATION
+            url: "https://developer.apple.com/documentation/swift/updating-an-app-to-use-swift-concurrency"
+            source: Apple Developer
+            description: "Migrating a real app to Swift concurrency."
+
+      - id: ios-concurrency-actors
+        title: Actors & Isolation
+        difficulty: ADVANCED
+        estimatedMinutes: 60
+        description: "Protect mutable state from data races with actors and @MainActor."
+        objectives:
+          - "Protect shared state with actors"
+          - "Use @MainActor for UI state"
+          - "Fix Sendable warnings"
+
+      - id: ios-concurrency-taskgroup
+        title: Task & TaskGroup
+        difficulty: ADVANCED
+        estimatedMinutes: 55
+        description: "Run and coordinate concurrent work with tasks and task groups."
+        objectives:
+          - "Run child tasks in a task group"
+          - "Cancel tasks cooperatively"
+          - "Collect results in order"
+
+  - id: ios-combine
+    title: Combine
+    topics:
+      - id: ios-combine-publishers
+        title: Publishers & Subscribers
+        difficulty: INTERMEDIATE
+        estimatedMinutes: 45
+        description: "Model asynchronous event streams with Combine's core types."
+        objectives:
+          - "Create and subscribe to publishers"
+          - "Manage subscriptions with AnyCancellable"
+          - "Bridge Combine and async/await"
+
+      - id: ios-combine-operators
+        title: Operators & Debounce
+        difficulty: INTERMEDIATE
+        estimatedMinutes: 40
+        description: "Transform streams and build debounced search with operators."
+        objectives:
+          - "Transform values with map and filter"
+          - "Debounce text input"
+          - "Combine several publishers"
+
+  - id: ios-swiftdata
+    title: SwiftData
+    topics:
+      - id: ios-swiftdata-models
+        title: "@Model & ModelContainer"
+        difficulty: INTERMEDIATE
+        estimatedMinutes: 45
+        description: "Persist objects with SwiftData's @Model macro and a ModelContainer."
+        objectives:
+          - "Define models with @Model"
+          - "Configure a ModelContainer"
+          - "Insert, save and delete objects"
+        resources:
+          - id: res-swiftdata-wwdc
+            title: Meet SwiftData (WWDC)
+            type: VIDEO
+            url: "https://developer.apple.com/videos/play/wwdc2023/10187/"
+            source: Apple Developer
+            description: "The WWDC session that introduced SwiftData."
+
+      - id: ios-swiftdata-queries
+        title: Queries & Predicates
+        difficulty: INTERMEDIATE
+        estimatedMinutes: 40
+        description: "Fetch and filter data with FetchDescriptor and #Predicate."
+        objectives:
+          - "Fetch with FetchDescriptor"
+          - "Filter with #Predicate"
+          - "Sort and limit results"
+
+  - id: ios-testing
+    title: Testing
+    topics:
+      - id: ios-testing-basics
+        title: Swift Testing Basics
+        difficulty: BEGINNER
+        estimatedMinutes: 35
+        description: "Write expressive tests with @Test and #expect."
+        objectives:
+          - "Write tests with @Test"
+          - "Assert with #expect and #require"
+          - "Parameterize tests with arguments"
+        resources:
+          - id: res-testing-docs
+            title: Swift Testing Documentation
+            type: DOCUMENTATION
+            url: "https://developer.apple.com/documentation/testing"
+            source: Apple Developer
+            description: "Reference for the Swift Testing framework."
+
+      - id: ios-testing-fakes
+        title: Protocol Fakes
+        difficulty: INTERMEDIATE
+        estimatedMinutes: 40
+        description: "Isolate units under test with protocol-based fakes and dependency injection."
+        objectives:
+          - "Hide dependencies behind protocols"
+          - "Write fakes that record calls"
+          - "Inject dependencies through initializers"
+
+  - id: ios-distribution
+    title: App Distribution
+    topics:
+      - id: ios-dist-signing
+        title: Code Signing
+        difficulty: ADVANCED
+        estimatedMinutes: 50
+        description: "Understand certificates, provisioning profiles and automatic signing."
+        objectives:
+          - "Explain certificates and provisioning profiles"
+          - "Use automatic signing"
+          - "Fix common signing errors"
+
+      - id: ios-dist-testflight
+        title: TestFlight & App Store
+        difficulty: INTERMEDIATE
+        estimatedMinutes: 45
+        description: "Ship builds to testers and submit to the App Store."
+        objectives:
+          - "Upload a build to App Store Connect"
+          - "Invite TestFlight testers"
+          - "Prepare an App Store submission"

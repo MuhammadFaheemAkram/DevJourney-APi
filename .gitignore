@@ -1,0 +1,19 @@
+# Virtual environment (recreate with: python3.15 -m venv .venv)
+.venv/
+
+# Secrets / local settings
+.env
+secrets/
+
+# Python caches
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
+
+# Runtime files (exports, ...)
+var/

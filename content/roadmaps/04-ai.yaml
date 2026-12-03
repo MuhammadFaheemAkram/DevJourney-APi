@@ -1,0 +1,161 @@
+# The AI Engineering roadmap. The iOS app's small topics (ids kept) plus
+# the Android app's extra subjects: evaluation, LangChain and MCP.
+
+id: ai
+title: AI Engineering
+category: AI
+description: "Design production LLM applications: prompting, RAG, vector databases, orchestration, MCP and agents."
+
+sections:
+  - id: ai-prompting
+    title: Prompt Engineering
+    topics:
+      - id: ai-prompt-basics
+        title: Prompt Basics
+        difficulty: BEGINNER
+        estimatedMinutes: 30
+        description: "Structure clear instructions, roles and constraints for LLMs."
+        objectives:
+          - "Write clear instructions"
+          - "Use system prompts"
+          - "Reduce ambiguity"
+
+      - id: ai-prompt-fewshot
+        title: Few-shot & Chain-of-Thought
+        difficulty: INTERMEDIATE
+        estimatedMinutes: 40
+        description: "Improve reliability with examples and step-by-step reasoning."
+        objectives:
+          - "Add worked examples"
+          - "Ask for step-by-step reasoning"
+          - "Know when examples hurt"
+
+      - id: ai-prompt-evals
+        title: Evaluating Prompts
+        difficulty: INTERMEDIATE
+        estimatedMinutes: 40
+        description: "Measure prompt changes with test sets instead of gut feeling."
+        objectives:
+          - "Design evaluations"
+          - "Build a small test set"
+          - "Compare prompt versions"
+
+  - id: ai-rag
+    title: RAG
+    topics:
+      - id: ai-rag-chunking
+        title: Chunking & Embeddings
+        difficulty: INTERMEDIATE
+        estimatedMinutes: 45
+        description: "Split documents and embed them for semantic retrieval."
+        objectives:
+          - "Chunk documents"
+          - "Create embeddings"
+          - "Pick a chunk size"
+        resources:
+          - id: res-rag-primer
+            title: "Retrieval-Augmented Generation: A Primer"
+            type: ARTICLE
+            url: "https://www.pinecone.io/learn/retrieval-augmented-generation/"
+            source: Pinecone
+            description: "What RAG is and why it works."
+
+      - id: ai-rag-pipeline
+        title: Retrieval Pipelines
+        difficulty: ADVANCED
+        estimatedMinutes: 55
+        description: "Assemble retrieve-then-generate pipelines that ground answers in sources."
+        objectives:
+          - "Retrieve context"
+          - "Ground answers in sources"
+          - "Measure retrieval separately from answers"
+        resources:
+          - id: res-rag-patterns
+            title: RAG architecture notes
+            type: ARTICLE
+            url: "https://www.promptingguide.ai/research/rag"
+            source: Prompting Guide
+            description: "Conceptual RAG patterns and trade-offs."
+
+  - id: ai-vectors
+    title: Vector Databases
+    topics:
+      - id: ai-vector-search
+        title: Similarity Search
+        difficulty: INTERMEDIATE
+        estimatedMinutes: 40
+        description: "Query nearest neighbours with cosine and dot-product similarity, plus metadata filters."
+        objectives:
+          - "Store vectors"
+          - "Query nearest neighbours"
+          - "Filter by metadata"
+        resources:
+          - id: res-pgvector
+            title: pgvector
+            type: TOOL
+            url: "https://github.com/pgvector/pgvector"
+            source: Open Source
+            description: "Vector similarity search inside PostgreSQL."
+
+      - id: ai-vector-indexing
+        title: Indexing Strategies
+        difficulty: ADVANCED
+        estimatedMinutes: 50
+        description: "Trade off recall and speed with HNSW and IVF indexes."
+        objectives:
+          - "Compare HNSW and IVF"
+          - "Tune recall against speed"
+          - "Tune retrieval"
+
+  - id: ai-orchestration
+    title: Orchestration
+    topics:
+      - id: ai-langchain
+        title: LangChain Chains & Retrievers
+        difficulty: INTERMEDIATE
+        estimatedMinutes: 45
+        description: "Chains, tools, retrievers and the orchestration concepts behind them."
+        objectives:
+          - "Compose chains"
+          - "Use retrievers"
+          - "Evaluate abstractions before adopting them"
+
+  - id: ai-agents
+    title: Agents
+    topics:
+      - id: ai-agents-tools
+        title: Tool Use
+        difficulty: INTERMEDIATE
+        estimatedMinutes: 45
+        description: "Let models call tools and functions to take actions."
+        objectives:
+          - "Define tools with schemas"
+          - "Handle tool results"
+          - "Add tool use to an agent loop"
+
+      - id: ai-mcp
+        title: Model Context Protocol (MCP)
+        difficulty: ADVANCED
+        estimatedMinutes: 50
+        description: "MCP servers, tools, resources and integration boundaries."
+        objectives:
+          - "Expose tools"
+          - "Read resources"
+          - "Design safe integrations"
+        resources:
+          - id: res-mcp-docs
+            title: Model Context Protocol
+            type: DOCUMENTATION
+            url: "https://modelcontextprotocol.io"
+            source: MCP
+            description: "The protocol's official documentation and specification."
+
+      - id: ai-agents-memory
+        title: Planning & Memory
+        difficulty: ADVANCED
+        estimatedMinutes: 55
+        description: "Give agents state, memory, multi-step planning and operational guardrails."
+        objectives:
+          - "Model agent loops"
+          - "Add memory between steps"
+          - "Evaluate agent behaviour"

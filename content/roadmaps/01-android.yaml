@@ -1,0 +1,268 @@
+# The Android roadmap. Merged from the Android app's demo catalog (9 large
+# topics with objectives), split into small topics the size of the iOS app's
+# (30-50 minutes each), so both mobile roadmaps feel the same.
+#
+# File rules (checked by app/domain/content.py, `python -m scripts.import_content --check`):
+#   - ids are lower-case slugs, unique across ALL content files, and NEVER change
+#     once published (learners' progress points at them);
+#   - lists are in display order (no sortOrder fields to keep in step);
+#   - every topic has 1-6 objectives; every resource URL is https://.
+
+id: android
+title: Android Developer
+category: MOBILE
+description: "Build production Android apps with Kotlin, Jetpack Compose, coroutines, offline data, dependency injection and testing."
+
+sections:
+  - id: android-kotlin
+    title: Kotlin Fundamentals
+    topics:
+      - id: android-kotlin-null-safety
+        title: Null Safety
+        difficulty: BEGINNER
+        estimatedMinutes: 30
+        description: "Model the absence of a value with nullable types, safe calls, the Elvis operator and smart casts."
+        objectives:
+          - "Declare nullable and non-null types"
+          - "Use ?., ?: and let instead of !!"
+          - "Rely on smart casts after a null check"
+        resources:
+          - id: res-kotlin-tour
+            title: Kotlin language tour
+            type: DOCUMENTATION
+            url: "https://kotlinlang.org/docs/kotlin-tour-welcome.html"
+            source: Kotlin
+            description: "Official Kotlin language overview."
+
+      - id: android-kotlin-classes
+        title: Data Classes & Sealed Types
+        difficulty: BEGINNER
+        estimatedMinutes: 35
+        description: "Model data with data classes and enums, and closed sets of states with sealed interfaces."
+        objectives:
+          - "Model data with data classes"
+          - "Represent screen states with sealed interfaces"
+          - "Write exhaustive when expressions"
+
+      - id: android-kotlin-collections
+        title: Collections & Lambdas
+        difficulty: BEGINNER
+        estimatedMinutes: 40
+        description: "Transform lists and maps with map, filter, groupBy and fold, and pass behaviour as lambdas."
+        objectives:
+          - "Transform collections with map and filter"
+          - "Summarize data with groupBy and fold"
+          - "Choose between List, Set and Map"
+
+  - id: android-compose
+    title: Jetpack Compose
+    topics:
+      - id: android-compose-basics
+        title: Composables & Modifiers
+        difficulty: BEGINNER
+        estimatedMinutes: 40
+        description: "Build declarative UI from small composable functions, layouts and modifier chains."
+        objectives:
+          - "Write composable functions"
+          - "Lay out screens with Column, Row and Box"
+          - "Understand modifier order"
+        resources:
+          - id: res-compose-pathway
+            title: Jetpack Compose pathway
+            type: COURSE
+            url: "https://developer.android.com/courses/jetpack-compose/course"
+            source: Android Developers
+            description: "Official Compose course and examples."
+
+      - id: android-compose-state
+        title: State & State Hoisting
+        difficulty: INTERMEDIATE
+        estimatedMinutes: 50
+        description: "Drive UI from state, hoist it to the right owner, and keep composables stateless and reusable."
+        objectives:
+          - "Build stateless composables"
+          - "Hoist state and pass events upward"
+          - "Choose between remember and rememberSaveable"
+
+      - id: android-compose-material
+        title: Material 3 & Theming
+        difficulty: BEGINNER
+        estimatedMinutes: 35
+        description: "Use Material 3 components, color schemes, typography and dynamic color."
+        objectives:
+          - "Use Material 3 components"
+          - "Define a theme with light and dark color schemes"
+          - "Design reusable components"
+
+  - id: android-async
+    title: Coroutines & Flow
+    topics:
+      - id: android-coroutines
+        title: Coroutines & Structured Concurrency
+        difficulty: INTERMEDIATE
+        estimatedMinutes: 50
+        description: "Structured concurrency, dispatchers, scopes, jobs and cancellation."
+        objectives:
+          - "Launch work in the right coroutine scope"
+          - "Handle cancellation"
+          - "Switch dispatchers safely"
+        resources:
+          - id: res-coroutines-guide
+            title: Coroutines guide
+            type: DOCUMENTATION
+            url: "https://kotlinlang.org/docs/coroutines-overview.html"
+            source: Kotlin
+            description: "Official guide to coroutines, scopes and cancellation."
+
+      - id: android-flow
+        title: Flow & Operators
+        difficulty: INTERMEDIATE
+        estimatedMinutes: 45
+        description: "Cold streams, operators, collection and lifecycle-aware observation."
+        objectives:
+          - "Expose streams with Flow"
+          - "Transform emissions with operators"
+          - "Collect with the lifecycle"
+
+      - id: android-stateflow
+        title: StateFlow & UI State
+        difficulty: INTERMEDIATE
+        estimatedMinutes: 45
+        description: "Immutable UI state, state reducers, one-time effects and sharing state between screens."
+        objectives:
+          - "Expose immutable UI state"
+          - "Model loading, content and error states"
+          - "Keep business logic out of the UI"
+
+  - id: android-persistence
+    title: Persistence
+    topics:
+      - id: android-room
+        title: Room Database
+        difficulty: INTERMEDIATE
+        estimatedMinutes: 50
+        description: "Entities, DAOs, migrations, transactions and observable offline-first data."
+        objectives:
+          - "Model entities"
+          - "Write DAO queries"
+          - "Observe database changes with Flow"
+        resources:
+          - id: res-room-guide
+            title: Save data with Room
+            type: DOCUMENTATION
+            url: "https://developer.android.com/training/data-storage/room"
+            source: Android Developers
+            description: "Room persistence library guide."
+
+      - id: android-datastore
+        title: DataStore Preferences
+        difficulty: BEGINNER
+        estimatedMinutes: 25
+        description: "Store small settings asynchronously and observe them as a Flow."
+        objectives:
+          - "Read and write preferences"
+          - "Expose settings as a Flow"
+          - "Know when Room fits better"
+        resources:
+          - id: res-datastore-guide
+            title: DataStore guide
+            type: DOCUMENTATION
+            url: "https://developer.android.com/topic/libraries/architecture/datastore"
+            source: Android Developers
+            description: "Preferences and Proto DataStore explained."
+
+  - id: android-architecture
+    title: App Architecture
+    topics:
+      - id: android-navigation
+        title: Navigation Compose
+        difficulty: INTERMEDIATE
+        estimatedMinutes: 40
+        description: "Navigation graphs, destinations, arguments and app-level navigation ownership."
+        objectives:
+          - "Create navigation graphs"
+          - "Navigate single-top with arguments"
+          - "Keep screens stateless"
+
+      - id: android-hilt
+        title: Dependency Injection with Hilt
+        difficulty: INTERMEDIATE
+        estimatedMinutes: 45
+        description: "Modules, scopes, bindings and Android entry points."
+        objectives:
+          - "Bind interfaces to implementations"
+          - "Provide database dependencies"
+          - "Scope app-wide services"
+        resources:
+          - id: res-hilt-guide
+            title: Dependency injection with Hilt
+            type: DOCUMENTATION
+            url: "https://developer.android.com/training/dependency-injection/hilt-android"
+            source: Android Developers
+            description: "Official Hilt setup and usage guide."
+
+      - id: android-workmanager
+        title: Background Work with WorkManager
+        difficulty: INTERMEDIATE
+        estimatedMinutes: 40
+        description: "Schedule deferrable, guaranteed work with constraints, retries and unique work names."
+        objectives:
+          - "Schedule one-off and periodic work"
+          - "Add constraints and backoff"
+          - "Avoid duplicates with unique work"
+
+  - id: android-testing
+    title: Testing
+    topics:
+      - id: android-testing-unit
+        title: Unit Tests & Fakes
+        difficulty: BEGINNER
+        estimatedMinutes: 40
+        description: "Test business logic in isolation with hand-written fake repositories."
+        objectives:
+          - "Test use cases and ViewModels"
+          - "Write fake repositories"
+          - "Keep tests fast and deterministic"
+
+      - id: android-testing-flow
+        title: Testing Coroutines & Flow
+        difficulty: INTERMEDIATE
+        estimatedMinutes: 40
+        description: "Control virtual time with runTest and assert Flow emissions."
+        objectives:
+          - "Use runTest and test dispatchers"
+          - "Assert Flow emissions"
+          - "Test cancellation and timeouts"
+
+      - id: android-testing-compose
+        title: Compose UI Tests
+        difficulty: ADVANCED
+        estimatedMinutes: 50
+        description: "Find nodes, perform actions and verify Compose behaviour with semantics."
+        objectives:
+          - "Find nodes by semantics"
+          - "Perform clicks and text input"
+          - "Verify Compose behaviour"
+
+  - id: android-distribution
+    title: App Distribution
+    topics:
+      - id: android-dist-signing
+        title: App Signing & Bundles
+        difficulty: ADVANCED
+        estimatedMinutes: 45
+        description: "Upload keys, Play App Signing, Android App Bundles and release builds with R8."
+        objectives:
+          - "Create and protect an upload key"
+          - "Build a release App Bundle"
+          - "Understand Play App Signing"
+
+      - id: android-dist-play
+        title: Google Play Release Tracks
+        difficulty: INTERMEDIATE
+        estimatedMinutes: 40
+        description: "Ship builds to internal, closed and open testing, then roll out to production."
+        objectives:
+          - "Use internal and closed testing tracks"
+          - "Run a staged rollout"
+          - "Read pre-launch reports"
