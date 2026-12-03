@@ -53,8 +53,26 @@ async def request_context_middleware(request: Request, call_next) -> Response:
         raise
 
     response.headers[REQUEST_ID_HEADER] = request_id
+    add_private_cache_header(request, response)
     log_request(request, response.status_code, started)
     return response
+
+
+# Every path that answers with ONE learner's data (Phase 2).
+PRIVATE_PREFIXES = ("/api/v1/me", "/api/v1/settings", "/api/v1/auth")
+
+
+def add_private_cache_header(request: Request, response: Response) -> None:
+    """
+    PERSONAL ANSWERS MUST NEVER BE CACHED BY ANYONE ELSE.
+    The catalog says `Cache-Control: public` so a CDN may share it. If a
+    proxy cached /me/progress the same way, the next learner could get
+    Sara's progress. `private, no-store` forbids shared caches from keeping
+    it (and the phone's HTTP cache too: the app's own database is its cache).
+    Set here, once, so a new /me route can't forget it.
+    """
+    if request.url.path.startswith(PRIVATE_PREFIXES) and "cache-control" not in response.headers:
+        response.headers["Cache-Control"] = "private, no-store"
 
 
 def log_request(request: Request, status_code: int, started: float) -> None:

@@ -6,7 +6,22 @@ Base.metadata, which Alembic and the tests need.
 from app.models.base import Base
 from app.models.catalog import CatalogRelease, Challenge, Resource, Roadmap, Section, Topic
 from app.models.device import Device
-from app.models.enums import Difficulty, Platform, ResourceType, RoadmapCategory
+from app.models.enums import (
+    ChallengeStatus,
+    Difficulty,
+    LearningEventKind,
+    Platform,
+    ResourceType,
+    RoadmapCategory,
+)
+from app.models.learning import (
+    ChallengeAttempt,
+    LearningEvent,
+    Note,
+    ResourceBookmark,
+    TopicBookmark,
+    TopicProgress,
+)
 from app.models.rate_limit import RateLimitCounter
 from app.models.refresh_token import RefreshToken
 from app.models.user import User
@@ -16,17 +31,25 @@ __all__ = [
     "Base",
     "CatalogRelease",
     "Challenge",
+    "ChallengeAttempt",
+    "ChallengeStatus",
     "Device",
     "Difficulty",
+    "LearningEvent",
+    "LearningEventKind",
+    "Note",
     "Platform",
     "RateLimitCounter",
     "RefreshToken",
     "Resource",
+    "ResourceBookmark",
     "ResourceType",
     "Roadmap",
     "RoadmapCategory",
     "Section",
     "Topic",
+    "TopicBookmark",
+    "TopicProgress",
     "User",
     "UserSettings",
 ]

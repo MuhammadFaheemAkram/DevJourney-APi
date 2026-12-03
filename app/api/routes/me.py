@@ -7,7 +7,8 @@ Your own account (under /api/v1, login required):
     PUT    /me/devices/{installationId}   register / update this installation (+ push token)
     DELETE /me/devices/{installationId}   stop reminders to it (logout does this too)
 
-Phase 2 adds your learning data here: /me/progress, /me/bookmarks, /me/notes ...
+Your learning data has its own route files: learning.py (progress, challenges,
+my roadmaps), bookmarks.py and notes.py, all under /me as well.
 """
 
 import uuid

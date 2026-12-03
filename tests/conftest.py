@@ -110,7 +110,8 @@ async def clean_tables():
     async with test_engine.begin() as connection:
         await connection.execute(
             text(
-                "TRUNCATE users, user_settings, refresh_tokens, devices, rate_limit_counters, "
+                "TRUNCATE learning_events, topic_progress, topic_bookmarks, resource_bookmarks, notes, "
+                "challenge_attempts, users, user_settings, refresh_tokens, devices, rate_limit_counters, "
                 "catalog_releases, challenges, resources, topics, sections, roadmaps CASCADE"
             )
         )

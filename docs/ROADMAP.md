@@ -23,6 +23,7 @@ After the backend come the **Android** integration and then the **iOS** integrat
   - reminders: Phase 7 builds real FCM push behind `PUSH_PROVIDER=log` (as in ConnectHub), and asks for the Firebase files when it starts.
 - **Android:** before the integration branch is created, the app's pending Gradle/SDK changes are committed on `main` and pushed to GitHub (the user's instruction).
 - **Phase 1 done** (2026-12-03, awaiting review): accounts, settings, the merged catalog published from `content/*.yaml` as release 1, cached public reads. 73 tests. The demo learner's streak, notes and goals move to Phases 2–3, where their tables are created. See [PHASE_1_SUMMARY.md](PHASE_1_SUMMARY.md).
+- **Phase 2 done** (2026-12-03, awaiting review): progress (last write wins + tombstones), the batch, the learning-event history, bookmarks (two FK tables), notes (client UUIDs, keyset pagination), challenge attempts, `/me/roadmaps` in 3 queries, and the demo learner's 7-day streak. 113 tests. A separate `GET /me/topics/{id}` was dropped (the apps compose Topic Detail from the offline catalog + `/me` data). See [PHASE_2_SUMMARY.md](PHASE_2_SUMMARY.md).
 
 ---
 

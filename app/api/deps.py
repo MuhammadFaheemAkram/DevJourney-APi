@@ -32,7 +32,17 @@ from app.core.exceptions import UnauthorizedError
 from app.core.security import InvalidTokenError, decode_access_token
 from app.models import User
 from app.repositories import UserRepository
-from app.services import AuthService, CatalogService, DeviceService, MeService, SettingsService
+from app.services import (
+    AuthService,
+    BookmarkService,
+    CatalogService,
+    DeviceService,
+    LearnerViewService,
+    MeService,
+    NoteService,
+    ProgressService,
+    SettingsService,
+)
 from app.services.auth_service import refuse_disabled
 
 # "An AsyncSession, created by get_db()".
@@ -109,8 +119,28 @@ async def get_catalog_service(db: DbSession) -> CatalogService:
     return CatalogService(db)
 
 
+async def get_progress_service(db: DbSession, user: CurrentUser) -> ProgressService:
+    return ProgressService(db, user)
+
+
+async def get_bookmark_service(db: DbSession, user: CurrentUser) -> BookmarkService:
+    return BookmarkService(db, user)
+
+
+async def get_note_service(db: DbSession, user: CurrentUser) -> NoteService:
+    return NoteService(db, user)
+
+
+async def get_learner_view_service(db: DbSession, user: CurrentUser) -> LearnerViewService:
+    return LearnerViewService(db, user)
+
+
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 MeServiceDep = Annotated[MeService, Depends(get_me_service)]
 SettingsServiceDep = Annotated[SettingsService, Depends(get_settings_service)]
 DeviceServiceDep = Annotated[DeviceService, Depends(get_device_service)]
 CatalogServiceDep = Annotated[CatalogService, Depends(get_catalog_service)]
+ProgressServiceDep = Annotated[ProgressService, Depends(get_progress_service)]
+BookmarkServiceDep = Annotated[BookmarkService, Depends(get_bookmark_service)]
+NoteServiceDep = Annotated[NoteService, Depends(get_note_service)]
+LearnerViewServiceDep = Annotated[LearnerViewService, Depends(get_learner_view_service)]

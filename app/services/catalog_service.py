@@ -80,6 +80,8 @@ class CatalogSnapshot:
     challenges: list[ChallengeResponse]
     roadmaps_by_id: dict[str, RoadmapDetail] = field(default_factory=dict)
     topics_by_id: dict[str, TopicDetail] = field(default_factory=dict)
+    resources_by_id: dict[str, ResourceResponse] = field(default_factory=dict)
+    challenges_by_id: dict[str, ChallengeResponse] = field(default_factory=dict)
     # GET /catalog, already serialized: the biggest answer is built once per release.
     catalog_json: bytes = b""
 
@@ -245,6 +247,11 @@ class CatalogService:
             roadmaps_by_id=roadmaps_by_id,
             topics_by_id=topics_by_id,
         )
+        # Phase 2: "does this id exist?" for every personal write, answered from memory.
+        for resource in resources:
+            snapshot.resources_by_id[resource.id] = resource
+        for challenge in challenges:
+            snapshot.challenges_by_id[challenge.id] = challenge
         catalog = CatalogResponse(
             release=release.number,
             published_at=release.published_at,

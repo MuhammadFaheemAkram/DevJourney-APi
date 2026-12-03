@@ -5,10 +5,13 @@ New feature later? Add its router file and one include_router line here.
 
 from fastapi import APIRouter
 
-from app.api.routes import auth, catalog, me, settings
+from app.api.routes import auth, bookmarks, catalog, learning, me, notes, settings
 
 api_router = APIRouter()
 api_router.include_router(auth.router)
 api_router.include_router(me.router)
 api_router.include_router(settings.router)
 api_router.include_router(catalog.router)
+api_router.include_router(learning.router)
+api_router.include_router(bookmarks.router)
+api_router.include_router(notes.router)

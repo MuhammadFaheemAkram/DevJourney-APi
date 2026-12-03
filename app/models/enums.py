@@ -48,6 +48,30 @@ class ResourceType(StrEnum):
     TOOL = "TOOL"
 
 
+class ChallengeStatus(StrEnum):
+    """
+    A learner's attempt at a challenge (Android's three states; iOS only had
+    a Bool, which becomes NOT_STARTED / COMPLETED in its 8A phase).
+    """
+
+    NOT_STARTED = "NOT_STARTED"
+    IN_PROGRESS = "IN_PROGRESS"
+    COMPLETED = "COMPLETED"
+
+
+class LearningEventKind(StrEnum):
+    """
+    What happened, in the append-only history (app/models/learning.py).
+    Only CHANGES are recorded: completing an already-completed topic again
+    writes nothing.
+    """
+
+    TOPIC_COMPLETED = "TOPIC_COMPLETED"
+    TOPIC_UNCOMPLETED = "TOPIC_UNCOMPLETED"
+    CHALLENGE_COMPLETED = "CHALLENGE_COMPLETED"
+    CHALLENGE_REOPENED = "CHALLENGE_REOPENED"
+
+
 class Platform(StrEnum):
     """Which app an installation is (app/models/device.py)."""
 

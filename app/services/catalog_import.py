@@ -42,23 +42,39 @@ section first and its topics a moment later. Checked after EACH statement,
 the foreign key would fail in between. It is DEFERRABLE INITIALLY DEFERRED,
 so PostgreSQL checks it at COMMIT, when both sides agree again.
 
-DELETING (Phase 1) vs RETIRING (Phase 4)
-----------------------------------------
-For now a topic removed from the files is deleted. Once learners have
-progress pointing at topics (Phase 2), deleting would break their history,
-so Phase 4 switches to RETIRING: the topic leaves the catalog but its row
-stays for the history.
+DELETING (Phase 1-3) vs RETIRING (Phase 4)
+------------------------------------------
+A topic removed from the files is deleted, UNLESS learners have history on
+it: progress, learning events, notes (or, for a challenge, attempts). Then
+the import stops BEFORE deleting anything and names the topics, and the
+editor puts them back. The foreign keys are RESTRICT (app/models/learning.py),
+so the database would refuse anyway; checking first turns a cryptic
+IntegrityError into a message a person can act on. Bookmarks don't block:
+they CASCADE away with the topic.
+Phase 4 adds RETIRING: the topic leaves the catalog, but its row stays for
+the history, so removing a topic never needs to be refused.
 """
 
 import logging
 from dataclasses import dataclass, field
 
-from sqlalchemy import delete, select, text
+from sqlalchemy import delete, exists, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain.content import Content
-from app.models import CatalogRelease, Challenge, Resource, Roadmap, Section, Topic
+from app.domain.content import Content, ContentError
+from app.models import (
+    CatalogRelease,
+    Challenge,
+    ChallengeAttempt,
+    LearningEvent,
+    Note,
+    Resource,
+    Roadmap,
+    Section,
+    Topic,
+    TopicProgress,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -168,6 +184,34 @@ async def _delete_missing(db: AsyncSession, model, keep_ids: list[str]) -> int:
     return result.rowcount
 
 
+async def _history_problems(db: AsyncSession, keep_topics: list[str], keep_challenges: list[str]) -> list[str]:
+    """Topics / challenges missing from the files that learners have history on (one message each)."""
+    problems = []
+    topic_used = (
+        exists().where(TopicProgress.topic_id == Topic.id)
+        | exists().where(LearningEvent.topic_id == Topic.id)
+        | exists().where(Note.topic_id == Topic.id)
+    )
+    used_topics = await db.scalars(
+        select(Topic.id).where(Topic.id.not_in(keep_topics), topic_used).order_by(Topic.id)
+    )
+    for topic_id in used_topics:
+        problems.append(
+            f"topic '{topic_id}' was removed from the files, but learners have progress or notes on it; "
+            "put it back (retiring topics arrives in Phase 4)"
+        )
+
+    challenge_used = exists().where(ChallengeAttempt.challenge_id == Challenge.id) | exists().where(
+        LearningEvent.challenge_id == Challenge.id
+    )
+    used_challenges = await db.scalars(
+        select(Challenge.id).where(Challenge.id.not_in(keep_challenges), challenge_used).order_by(Challenge.id)
+    )
+    for challenge_id in used_challenges:
+        problems.append(f"challenge '{challenge_id}' was removed from the files, but learners have attempts on it; put it back")
+    return problems
+
+
 async def import_content(db: AsyncSession, content: Content, note: str | None = None) -> ImportResult:
     """Publish `content` as the next release (or do nothing if it is unchanged). Commits."""
     await db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": PUBLISH_LOCK_KEY})
@@ -191,6 +235,18 @@ async def import_content(db: AsyncSession, content: Content, note: str | None = 
     await _upsert(db, Topic, rows["topics"])
     await _upsert(db, Resource, rows["resources"])
     await _upsert(db, Challenge, rows["challenges"])
+
+    # Before deleting anything: would it erase a learner's history?
+    keep_topics = []
+    for row in rows["topics"]:
+        keep_topics.append(row["id"])
+    keep_challenges = []
+    for row in rows["challenges"]:
+        keep_challenges.append(row["id"])
+    problems = await _history_problems(db, keep_topics, keep_challenges)
+    if problems:
+        await db.rollback()  # nothing was published
+        raise ContentError(problems)
 
     # Children before parents when deleting (a topic can't go while its resources point at it).
     removed = {}

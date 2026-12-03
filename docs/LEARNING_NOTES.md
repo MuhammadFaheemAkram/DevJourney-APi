@@ -74,3 +74,69 @@ ON CONFLICT (id) DO UPDATE SET title = excluded.title, ...
 
 ### Race on sign-up
 - "Is the email free?" then INSERT is a check-then-act race. The UNIQUE index is the real guard; catch its `IntegrityError` and return `409 EMAIL_TAKEN`.
+
+---
+
+## Phase 2: Personal Learning State
+
+### Last write wins (LWW)
+- Each row stores WHEN its value was decided on the client (`changed_at`, notes' `updated_at`).
+- A write applies only if `occurredAt > changed_at`. Equal = the same request again = no-op.
+- A stale write gets 200 with the CURRENT state; the app stores what it gets back.
+
+### Tombstones
+- Uncompleting keeps the row (`completed_at NULL`, `changed_at = when`). Deleting a note sets `deleted_at` (and `updated_at`).
+- Without the row, a late, older "completed" or edit would recreate the value.
+
+### Idempotent writes for an offline outbox
+- PUT the whole new state, never "toggle" or "+1".
+- Client-generated UUIDs for creates (a retried POST would duplicate).
+- Sets: `INSERT … ON CONFLICT DO NOTHING` to add, `DELETE` to remove.
+
+### Insert, else lock
+```sql
+INSERT INTO topic_progress (...) VALUES (...) ON CONFLICT DO NOTHING RETURNING *;
+-- nothing returned? the row exists:
+SELECT * FROM topic_progress WHERE user_id = $1 AND topic_id = $2 FOR UPDATE;
+```
+- The conflicting INSERT waits for the first transaction's commit instead of failing.
+- `FOR UPDATE` makes read-compare-write one-at-a-time per row.
+- SQLAlchemy: `.execution_options(populate_existing=True)` refreshes an object already in the session with the locked values.
+
+### Deadlocks
+- Two transactions each hold a lock the other wants → PostgreSQL kills one (`deadlock detected`).
+- Fix: everyone locks rows in the same order (we sort by topic id). Proven by removing the sort: the test deadlocks.
+
+### All-or-nothing batch
+- Check every item first (ids, times), then write, then ONE commit. Any error → nothing saved.
+
+### State table + event log
+- State = what's true now (fast reads). Events = what happened (streaks, analytics, audits). Write both in the same transaction.
+- Only real changes become events.
+- `local_date` = the calendar day in the learner's zone at that moment, stored once.
+
+### Trusting client clocks
+- Future → clamp to now (the action happened; refusing would block the outbox).
+- More than 30 days old → refuse, but only where it changes history (progress, challenges).
+- `AwareDatetime` refuses times without a zone.
+
+### Foreign keys: polymorphic vs per-type tables
+- `(target_id, target_type)` can't have a foreign key. One table per target type can.
+- ON DELETE: CASCADE leftovers nobody needs (bookmarks); RESTRICT the user's history and writing.
+
+### Keyset pagination
+- `ORDER BY updated_at DESC, id DESC` + `WHERE (updated_at, id) < (:u, :id)`; `id` breaks ties.
+- Fetch `limit + 1` to know if there is a next page.
+- Partial index: `(user_id, updated_at DESC, id DESC) WHERE deleted_at IS NULL`.
+- The cursor is opaque to the client (base64); a bad one is a 422.
+
+### N+1
+- Per-item queries inside a loop grow with the list. Load everything once (catalog from memory + one `UNION ALL` for my state), then merge with dictionaries.
+- Prove it with a query counter: the count must not change with the data size.
+
+### Private responses
+- `Cache-Control: private, no-store` on everything personal; `public` only for the catalog.
+
+### ROLLBACK expires objects
+- After `rollback()`, every loaded ORM object is expired; touching an attribute triggers a hidden query → `MissingGreenlet` in async code.
+- Copy what you need (ids) before anything that may roll back.

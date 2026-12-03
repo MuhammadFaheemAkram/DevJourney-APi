@@ -7,10 +7,10 @@ The backend for the **DevJourney** learning-hub apps:
 It is the 6th backend in the series (after SpendWise, Evently, Momentum and ConnectHub). Like the last three, it is **async**: FastAPI, SQLAlchemy `AsyncSession`, asyncpg, PostgreSQL and Alembic. It runs on port **8008**.
 
 - Plan and phases: [docs/ROADMAP.md](docs/ROADMAP.md)
-- What each phase built: [docs/PHASE_1_SUMMARY.md](docs/PHASE_1_SUMMARY.md)
+- What each phase built: [Phase 1](docs/PHASE_1_SUMMARY.md), [Phase 2](docs/PHASE_2_SUMMARY.md)
 - Every concept so far, in one place: [docs/LEARNING_NOTES.md](docs/LEARNING_NOTES.md)
 
-**Status:** Phase 1 of 8 is done (foundation, accounts, the published catalog). See the roadmap for what comes next.
+**Status:** Phases 1–2 of 8 are done: foundation, accounts, the published catalog, and each learner's own progress, bookmarks, notes and challenge attempts. See the roadmap for what comes next.
 
 ---
 
@@ -32,7 +32,7 @@ Open DevJourney on either phone and you see two very different kinds of data mix
 
 **The catalog is the first column:** the roadmaps, sections, topics, resources and challenges. It is like the course list of a university: the same booklet for every student. Which courses *you* passed is personal state, kept elsewhere and linked to the booklet by ids.
 
-Phase 1 builds the catalog. Phase 2 adds personal state on top (progress, bookmarks, notes, challenge attempts), each row pointing at a catalog id.
+Phase 1 built the catalog. Phase 2 added personal state on top (progress, bookmarks, notes, challenge attempts), each row pointing at a catalog id. The catalog answers are public and cacheable; the personal ones are `private, no-store`.
 
 ### 2. What the two apps had before
 
@@ -168,7 +168,7 @@ python3.15 -m venv .venv
 .venv/bin/uvicorn app.main:app --reload --port 8008
 ```
 
-Then open http://127.0.0.1:8008/docs. The demo learner is `demo@devjourney.app`; the password is `DEMO_USER_PASSWORD` in `.env`.
+Then open http://127.0.0.1:8008/docs. The demo learner is `demo@devjourney.app`; the password is `DEMO_USER_PASSWORD` in `.env`. It has a 7-day learning streak, 8 completed Android topics (42%), bookmarks, two notes and Two Sum in progress.
 
 Tests use their own database (`TEST_DATABASE_URL`):
 
@@ -182,7 +182,7 @@ Tests use their own database (`TEST_DATABASE_URL`):
 
 ---
 
-## API (Phase 1)
+## API
 
 Paths sit under `/api/v1` (except the health checks). Errors use one shape: `{"code", "detail", "errors"?, "requestId"}`.
 
@@ -202,6 +202,17 @@ Paths sit under `/api/v1` (except the health checks). Errors use one shape: `{"c
 | GET | `/resources?type=&topicId=` | – | Resources, filtered |
 | GET | `/challenges?difficulty=&topicId=` | – | Challenges, filtered |
 | GET | `/health`, `/ready` (no `/api/v1` prefix) | – | Liveness; readiness checks the database |
+| PUT | `/me/progress/topics/{id}` | ✓ | `{completed, occurredAt}`, last write wins |
+| POST | `/me/progress/batch` | ✓ | Up to 100 changes, all or nothing ("Mark section complete") |
+| GET | `/me/progress` | ✓ | My completed topics and challenge attempts |
+| PUT | `/me/challenges/{id}` | ✓ | `{status, solutionNotes, occurredAt}` (reopening allowed) |
+| GET | `/me/roadmaps`, `/me/roadmaps/{id}` | ✓ | The catalog with my completion % and `isCompleted` / `isBookmarked` |
+| PUT / DELETE | `/me/bookmarks/topics/{id}`, `/me/bookmarks/resources/{id}` | ✓ | Add / remove (idempotent) |
+| GET | `/me/bookmarks` | ✓ | My bookmarks, newest first |
+| GET / PUT / DELETE | `/me/notes/{id}` | ✓ | Notes with the app's UUID; last write wins by `updatedAt`; soft delete |
+| GET | `/me/notes?topicId=&limit=&cursor=` | ✓ | My notes, newest first, cursor pagination |
+
+**Offline writes (how the apps will use them):** the app updates its local database at once and queues the request in an outbox. The outbox sends it when online and retries on failure; that is safe because every write is idempotent and carries the time it happened on the phone. The server keeps the newest change per item, clamps future times to now, and refuses history writes older than 30 days (`OCCURRED_AT_TOO_OLD`).
 
 **Which settings live on the server?** Only what the server needs or what should follow you to another device: time zone (for streaks and reminders), reminder on/off and time, selected roadmap. Theme, dynamic color and "first launch done" stay on the device, because they are about that phone, not about you.
 
@@ -214,17 +225,18 @@ app/
   main.py                  FastAPI app, middleware, error handlers, lifespan
   core/                    config, async database, security (JWT, argon2), errors,
                            request-id middleware, rate limits, clock, http_cache (ETag/304)
-  domain/content.py        the content files' rules (pure Python, no database)
-  models/                  SQLAlchemy tables: accounts + catalog + catalog_releases
+  domain/                  pure rules, no database: content.py (the content files), client_time.py
+  models/                  SQLAlchemy tables: accounts, catalog + releases, personal learning state
   schemas/                 Pydantic request/response shapes (camelCase on the wire)
   repositories/            small query helpers for users, tokens, devices
   services/                the use cases: auth, account/settings, devices,
-                           catalog_import (publish), catalog_service (read + snapshot)
+                           catalog_import (publish), catalog_service (read + snapshot),
+                           progress, bookmarks, notes, learner views (/me/roadmaps)
   api/                     routes + dependencies (DbSession, CurrentUser, services)
 content/                   the catalog, as YAML (see "The catalog")
 scripts/                   import_content.py, seed_demo_data.py
 alembic/                   migrations
-tests/                     73 tests against a real PostgreSQL test database
+tests/                     113 tests against a real PostgreSQL test database
 docs/                      roadmap, phase summaries, learning notes
 ```
 
@@ -242,7 +254,7 @@ The layers are the same as ConnectHub's: **route → service → repository/SQL 
 
 ---
 
-## Design Decisions (Phase 1)
+## Design Decisions
 
 - **One merged catalog** for both apps (see above).
 - **Content as code (YAML in git)** instead of an admin UI first: reviewable diffs, history for free, no UI to build yet. Phase 4 adds the editor API.
@@ -253,6 +265,11 @@ The layers are the same as ConnectHub's: **route → service → repository/SQL 
 - **Snapshot per release, in memory.** A cache keyed by version never needs invalidating: release 2 simply gets a new key.
 - **Wall-clock reminder time** (`"20:30"`, no date, no zone) + an IANA time zone: "remind me at 8:30 pm" must stay 8:30 pm after daylight-saving changes.
 - **PATCH `/settings` knows "left out" from "null"** (`model_fields_set`): leaving `selectedRoadmapId` out keeps it, sending `null` clears it. `null` for a required field is refused with 422.
+- **Last write wins by the phone's clock, per item** (Phase 2), with tombstones for uncompleted topics and deleted notes. Momentum's full sync engine isn't needed for these shapes.
+- **State + append-only history:** `topic_progress` for "now", `learning_events` for "what happened when" (streaks in Phase 3). Un-completing no longer erases a day.
+- **Two bookmark tables with real foreign keys** instead of Android's polymorphic `(targetId, targetType)`.
+- **Deleting catalog content never deletes learner history:** bookmarks cascade, but progress, events, notes and attempts block the import with a clear message (Phase 4 adds retiring).
+- **My roadmaps in 3 queries**, whatever the progress: the catalog from memory plus one `UNION ALL` for my state.
 
 ---
 
@@ -263,3 +280,6 @@ The layers are the same as ConnectHub's: **route → service → repository/SQL 
 3. In `psql`, try to `UPDATE topics SET roadmap_id = 'ios' WHERE id = 'android-room'` and `COMMIT`. Which constraint stops you, and when?
 4. Why does `/roadmaps/cobol` return 404 even when the request carries the current ETag? What could go wrong if it returned 304?
 5. Run two `import_content` commands with different notes at the same moment. What do you expect, and what protects it?
+6. Complete a topic with `occurredAt` one hour ago, then send `"completed": false` with a time two hours ago. What does the response say, and why? Which field tells the app that its change lost?
+7. Remove `sorted(...)` in `ProgressService.set_topics` and run `pytest -k deadlock`. Read PostgreSQL's error, then explain the fix.
+8. Run `EXPLAIN ANALYZE` on the notes list query for one user. Does it use `ix_notes_user_live_updated`? Is there a Sort step?
