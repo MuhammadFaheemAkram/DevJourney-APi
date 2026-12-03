@@ -13,12 +13,14 @@ from app.services.note_service import NoteService
 from app.services.progress_service import ProgressService
 from app.services.recommendation_service import RecommendationService
 from app.services.review_service import AdminService, ReviewService
+from app.services.search_service import SearchService
 from app.services.spaced_review_service import SpacedReviewService
 
 __all__ = [
     "AdminService",
     "DraftService",
     "ReviewService",
+    "SearchService",
     "AuthService",
     "BookmarkService",
     "CatalogService",

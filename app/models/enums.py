@@ -178,3 +178,17 @@ class Platform(StrEnum):
 
     ANDROID = "ANDROID"
     IOS = "IOS"
+
+
+class SearchKind(StrEnum):
+    """
+    The five groups of the apps' Search screen (Phase 6).
+    The four catalog kinds live in `search_documents` (rebuilt at publish);
+    NOTE is searched in the learner's own `notes` table.
+    """
+
+    ROADMAP = "ROADMAP"
+    TOPIC = "TOPIC"
+    RESOURCE = "RESOURCE"
+    CHALLENGE = "CHALLENGE"
+    NOTE = "NOTE"

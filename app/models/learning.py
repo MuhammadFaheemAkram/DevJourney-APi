@@ -48,6 +48,7 @@ from datetime import date, datetime
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
+    Computed,
     Date,
     DateTime,
     Enum,
@@ -61,10 +62,12 @@ from sqlalchemy import (
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
 from app.models.enums import ChallengeStatus, LearningEventKind, ReviewResult
+from app.models.search import weighted_vector_sql
 
 NOTE_TITLE_LENGTH = 120
 
@@ -198,6 +201,15 @@ class Note(Base):
     received_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+    # Phase 6: SEARCH. A STORED GENERATED column: PostgreSQL recomputes it
+    # on every INSERT/UPDATE of title or content, so it can never be stale
+    # (app/models/search.py explains the recipe). The app never writes it.
+    # deferred=True: it is only read inside search SQL, never loaded with a note.
+    search_vector: Mapped[str] = mapped_column(
+        TSVECTOR,
+        Computed(weighted_vector_sql("title", "A") + " || " + weighted_vector_sql("content", "C"), persisted=True),
+        deferred=True,
+    )
 
     __mapper_args__ = {"eager_defaults": True}
 
@@ -212,6 +224,26 @@ Index(
     Note.user_id,
     Note.updated_at.desc(),
     Note.id.desc(),
+    postgresql_where=Note.deleted_at.is_(None),
+)
+
+# Phase 6: SEARCHING MY NOTES. A plain GIN index on the vector; PostgreSQL
+# combines it with the (user_id, ...) index above as it sees fit:
+#   rare word ("zanzibar")  -> this index: a handful of notes, then keep mine
+#   common word ("state")   -> my notes via ix_notes_user_live_updated, then check each
+# MEASURED (scripts/measure_search.py, a learner with 20,000 notes among
+# 220,000): rare word 0.009 ms, common word 7 ms. A btree_gin index on
+# (user_id, search_vector) was 0.06 ms and 3.4 ms: no clear winner, so we
+# keep the simpler index (and one extension fewer).
+# A TRAP met on the way: GIN adds new rows to an unsorted "pending list"
+# (fastupdate) that VACUUM merges later. Right after a bulk load, the index
+# that took the inserts looked 19x slower than a freshly built one. Compare
+# indexes only after VACUUM (autovacuum does it in production).
+# Partial: deleted notes are never searched.
+Index(
+    "ix_notes_search",
+    Note.search_vector,
+    postgresql_using="gin",
     postgresql_where=Note.deleted_at.is_(None),
 )
 

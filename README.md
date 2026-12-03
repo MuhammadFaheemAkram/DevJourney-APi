@@ -7,10 +7,10 @@ The backend for the **DevJourney** learning-hub apps:
 It is the 6th backend in the series (after SpendWise, Evently, Momentum and ConnectHub). Like the last three, it is **async**: FastAPI, SQLAlchemy `AsyncSession`, asyncpg, PostgreSQL and Alembic. It runs on port **8008**.
 
 - Plan and phases: [docs/ROADMAP.md](docs/ROADMAP.md)
-- What each phase built: [Phase 1](docs/PHASE_1_SUMMARY.md), [Phase 2](docs/PHASE_2_SUMMARY.md), [Phase 3](docs/PHASE_3_SUMMARY.md), [Phase 4](docs/PHASE_4_SUMMARY.md), [Phase 5](docs/PHASE_5_SUMMARY.md)
+- What each phase built: [Phase 1](docs/PHASE_1_SUMMARY.md), [Phase 2](docs/PHASE_2_SUMMARY.md), [Phase 3](docs/PHASE_3_SUMMARY.md), [Phase 4](docs/PHASE_4_SUMMARY.md), [Phase 5](docs/PHASE_5_SUMMARY.md), [Phase 6](docs/PHASE_6_SUMMARY.md)
 - Every concept so far, in one place: [docs/LEARNING_NOTES.md](docs/LEARNING_NOTES.md)
 
-**Status:** Phases 1–5 of 8 are done: foundation, accounts, the published catalog; each learner's progress, bookmarks, notes and challenge attempts; goals, streaks, the dashboard and analytics; the CMS (drafts, review, publish, audit) and catalog deltas; the learning graph (prerequisites across roadmaps, locked/ready topics, "what next?") and spaced review. See the roadmap for what comes next.
+**Status:** Phases 1–6 of 8 are done: foundation, accounts, the published catalog; each learner's progress, bookmarks, notes and challenge attempts; goals, streaks, the dashboard and analytics; the CMS (drafts, review, publish, audit) and catalog deltas; the learning graph (prerequisites across roadmaps, locked/ready topics, "what next?") and spaced review; full-text search over the catalog and your notes (ranking, search as you type, "did you mean"). See the roadmap for what comes next.
 
 ---
 
@@ -239,6 +239,7 @@ Paths sit under `/api/v1` (except the health checks). Errors use one shape: `{"c
 | PUT | `/me/goals/{id}/progress` | ✓ | MANUAL goals: `{count, occurredAt}` |
 | GET | `/me/dashboard` | ✓ | Streak, today, active roadmap + next READY topic, reviews due, recent notes, open challenges, goals |
 | GET | `/me/analytics?range=` | ✓ | `WEEK`, `MONTH`, `LAST_7_DAYS`, `LAST_30_DAYS`: every day + totals |
+| GET | `/search?q=&kind=&limit=&offset=` | ✓ | Roadmaps, topics, resources, challenges and **your** notes, grouped and ranked, with highlighted titles and snippets; prefix while typing; `correctedQuery` ("did you mean") and `matchedAllWords` |
 | GET | `/admin/draft`, `/admin/draft/diff` | editor | The draft: revision, problems, what would change |
 | GET / PUT / DELETE | `/admin/draft/{kind}/{id}` | editor | Edit one roadmap / section / topic / resource / challenge (`If-Match`, `If-None-Match: *`) |
 | POST / GET | `/admin/reviews`, `/admin/reviews/{id}` | editor | Submit the draft; read reviews with their diff |
@@ -259,10 +260,13 @@ Paths sit under `/api/v1` (except the health checks). Errors use one shape: `{"c
 app/
   main.py                  FastAPI app, middleware, error handlers, lifespan
   core/                    config, async database, security (JWT, argon2), errors,
-                           request-id middleware, rate limits, clock, http_cache (ETag/304)
+                           request-id middleware, rate limits, clock, http_cache (ETag/304),
+                           sql_lists (PostgreSQL's 32,767-parameter limit)
   domain/                  pure rules, no database: content.py (the content files), content_diff.py,
-                           client_time.py, periods.py, graph.py (cycles, path order, locked/ready)
-  models/                  SQLAlchemy tables: accounts, catalog + releases, personal learning state
+                           client_time.py, periods.py, graph.py (cycles, path order, locked/ready),
+                           search_text.py (query parsing, edit distance, highlights)
+  models/                  SQLAlchemy tables: accounts, catalog + releases, personal learning state,
+                           search (the catalog's search index and vocabulary)
   schemas/                 Pydantic request/response shapes (camelCase on the wire)
   repositories/            small query helpers for users, tokens, devices
   services/                the use cases: auth, account/settings, devices,
@@ -270,12 +274,13 @@ app/
                            progress, bookmarks, notes, learner views (/me/roadmaps),
                            goals, activity (streaks, per-day counts), insights (dashboard, analytics),
                            draft_service + review_service + audit (the CMS),
-                           recommendation (path, /me/next), spaced_review
+                           recommendation (path, /me/next), spaced_review,
+                           search_index (kept in step with releases) + search_service
   api/                     routes + dependencies (DbSession, CurrentUser, services)
 content/                   the catalog, as YAML (see "The catalog")
-scripts/                   import_content.py, seed_demo_data.py, set_role.py
+scripts/                   import_content.py, seed_demo_data.py, set_role.py, measure_search.py
 alembic/                   migrations
-tests/                     204 tests against a real PostgreSQL test database (+ Hypothesis property tests)
+tests/                     250 tests against a real PostgreSQL test database (+ Hypothesis property tests)
 docs/                      roadmap, phase summaries, learning notes
 ```
 
@@ -322,6 +327,11 @@ The layers are the same as ConnectHub's: **route → service → repository/SQL 
 - **LOCKED is advice, not a wall:** a locked topic can still be completed (you may know it already, and an offline write must never bounce). Locked/ready is computed per request, never stored.
 - **Recommendations are points + reasons**, so the apps can say *why* ("Next in Android", "Unlocks 3 topics").
 - **Spaced review on a fixed ladder** (1, 3, 7, 21 days, then graduated), on the learner's calendar. A review keeps the streak but isn't a completion.
+- **Search in PostgreSQL, not a search server** (Phase 6): weighted full-text search, measured at 2–45 ms on 32,000 documents and 220,000 notes, consistent with the catalog by construction.
+- **A separate index table for the catalog, a generated column for notes:** the catalog changes only at publish and must show only published content, so its index is refreshed inside the publish transaction, only for the rows the release stamped. Notes change all day, so PostgreSQL recomputes their vector on every write.
+- **"Did you mean" from published words only:** a vocabulary built from notes would leak them to other learners.
+- **Highlight parts (`[{text, highlighted}]`), not offsets:** Kotlin, Swift and Python count string positions differently.
+- **Long id lists are one array parameter** (`= ANY($1)`) and big inserts are batched: PostgreSQL allows 32,767 parameters per statement (found by measuring a 10,000-topic catalog).
 
 ---
 
@@ -347,3 +357,8 @@ The layers are the same as ConnectHub's: **route → service → repository/SQL 
 18. As the demo learner, call `/me/next`, complete the first item, and call it again. Which reasons changed, and why?
 19. Complete a topic, then review it with REMEMBERED on its due day four times (move the test clock). What is `dueOn` after each step? What happens on a fifth review?
 20. Run `CYCLE_SQL` from `app/services/catalog_import.py` in `psql` after inserting a looping edge inside a transaction. Look at the `path` column, then `ROLLBACK`.
+21. In `psql`, compare `SELECT to_tsvector('devjourney_search', 'Kotlin Coroutines & Café')` with `to_tsvector('simple', …)`. Which words changed, and which disappeared?
+22. Search for `corou`, then `corou ` (with a space), then `-corou`. Explain each answer from `parse_query`.
+23. Run the catalog query from `SearchService` with `EXPLAIN ANALYZE` for a common word. Where is the time spent? Then remove the `in_page` condition around `ts_headline` and compare.
+24. Rename the section `android-kotlin` in the CMS and publish. Which `search_documents` rows have a new `xmin`? Why those?
+25. Run `scripts/measure_search.py --small`, then drop `ix_notes_search` and run the notes EXPLAIN by hand. When does PostgreSQL still find your notes fast, and why?

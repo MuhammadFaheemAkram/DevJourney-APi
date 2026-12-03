@@ -47,6 +47,7 @@ from app.services import (
     NoteService,
     ProgressService,
     RecommendationService,
+    SearchService,
     SettingsService,
     SpacedReviewService,
 )
@@ -179,6 +180,10 @@ async def get_spaced_review_service(db: DbSession, user: CurrentUser) -> SpacedR
     return SpacedReviewService(db, user)
 
 
+async def get_search_service(db: DbSession, user: CurrentUser) -> SearchService:
+    return SearchService(db, user)
+
+
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 MeServiceDep = Annotated[MeService, Depends(get_me_service)]
 SettingsServiceDep = Annotated[SettingsService, Depends(get_settings_service)]
@@ -192,6 +197,7 @@ GoalServiceDep = Annotated[GoalService, Depends(get_goal_service)]
 InsightsServiceDep = Annotated[InsightsService, Depends(get_insights_service)]
 RecommendationServiceDep = Annotated[RecommendationService, Depends(get_recommendation_service)]
 SpacedReviewServiceDep = Annotated[SpacedReviewService, Depends(get_spaced_review_service)]
+SearchServiceDep = Annotated[SearchService, Depends(get_search_service)]
 
 
 # Phase 4: the CMS. The role check IS the dependency: a learner never even

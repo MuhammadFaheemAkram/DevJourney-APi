@@ -20,6 +20,7 @@ from app.models.enums import (
     ReviewResult,
     ReviewStatus,
     RoadmapCategory,
+    SearchKind,
     TopicState,
     UserRole,
 )
@@ -35,6 +36,7 @@ from app.models.learning import (
 )
 from app.models.rate_limit import RateLimitCounter
 from app.models.refresh_token import RefreshToken
+from app.models.search import SearchDocument, SearchTerm
 from app.models.user import User
 from app.models.user_settings import UserSettings
 
@@ -69,6 +71,9 @@ __all__ = [
     "ReviewStatus",
     "Roadmap",
     "RoadmapCategory",
+    "SearchDocument",
+    "SearchKind",
+    "SearchTerm",
     "Section",
     "Topic",
     "TopicBookmark",

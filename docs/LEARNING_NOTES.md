@@ -316,3 +316,57 @@ SELECT ... WHERE is_cycle LIMIT 1
 ### Format versions
 - A response SHAPE change needs a new cache key even if the data release didn't change: `CATALOG_FORMAT` in the ETag (`-f2`).
 - The same trap with stored hashes: a hash computed in an old format never matches again. Compare by recomputing both sides now (the bug the live check found).
+
+---
+
+## Phase 6: Search
+
+### Full-text search in PostgreSQL
+- `to_tsvector(cfg, text)` → lexemes: lower-cased, stopwords dropped, words STEMMED ("Coroutines" → `corout`), positions kept.
+- `websearch_to_tsquery` reads what users type: `"phrase"`, `-exclude`, `or`. Never errors on odd input.
+- `to_tsquery(cfg, '''corou'':*')`: a PREFIX query, for search as you type. Quote the term so its letters can't be read as syntax.
+- `document @@ query` = match. A GIN (inverted) index answers it: lexeme → the rows that contain it.
+- `setweight(…, 'A'..'D')` + `ts_rank`: title A (1.0) beats objectives B (0.4) beats description C (0.2). No IDF: a common word counts as much as a rare one (Elasticsearch's BM25 has it).
+- A custom configuration: `CREATE TEXT SEARCH CONFIGURATION x (COPY = english)` + `ALTER MAPPING … WITH unaccent, english_stem` ("café" = "cafe").
+- `to_tsvector(regconfig, text)` is IMMUTABLE, so it can feed a generated column or an index expression.
+- The parser reads "async/await" as one file-path token: translate `/` to a space on BOTH sides.
+
+### Snippets and highlights
+- `ts_headline` re-parses the original text: the expensive step. Rank everything, page, THEN headline only the page.
+- Markers from Unicode's private-use area (``, ``) can't collide with real text; parse them into `[{text, highlighted}]` parts.
+- Parts, not offsets: Kotlin counts UTF-16 units, Swift graphemes, Python code points.
+
+### Grouped results in one query
+- `row_number() OVER (PARTITION BY kind ORDER BY rank DESC)` = place in its group; `count(*) OVER (PARTITION BY kind)` = the group's total. No GROUP BY, the rows stay.
+- Keep row 1 of each group even when the page is past the end: the total travels on it.
+- Offset paging is right for ranked search (scored per query, shallow, nothing inserted between pages); cursors were right for time-ordered notes.
+
+### A derived index kept in step
+- Catalog: a separate `search_documents` table (like an Elasticsearch index), refreshed inside the publish transaction for rows stamped `changed_in_release = N`. Readers switch at COMMIT with the catalog. Drafts never searchable.
+- Borrowed text goes stale: a topic carries its section's title, so a renamed section re-indexes its topics.
+- Notes: a STORED GENERATED column. PostgreSQL recomputes it on every write; no code can forget.
+- A polymorphic `item_id` (no FK) is fine for derived, rebuildable data; not for source data (Phase 2 bookmarks).
+- Never TRUNCATE in a publish: it takes an exclusive lock and every search waits. One CTE statement: DELETE unused, UPSERT the rest.
+
+### Typo tolerance
+- pg_trgm finds candidates: GiST `ORDER BY term <-> 'corutines' LIMIT 10` (nearest neighbours). GIN trigram can filter (`%`), not order by distance.
+- Trigrams punish swapped letters ("kotiln" ~ "kotlin" = 0.27). Pick with OPTIMAL STRING ALIGNMENT distance (Levenshtein + adjacent swap = 1 edit), DP table.
+- Allowance like Elasticsearch AUTO: 1 typo for 3–5 letters, 2 above. Ties: closer, then more common, then A–Z (deterministic).
+- A word is "known" if it's in the vocabulary OR finds a document alone (stemming: "pipeline" = "pipelines").
+- The vocabulary comes from PUBLISHED content only. From notes it would leak other learners' words.
+- Correct only when nothing was found; then partial matches ("a or b") if still nothing, and say so (`matchedAllWords`). Leave quoted phrases and -exclusions alone.
+
+### Indexes: measure, fairly
+- A multi-column GIN is NOT a btree composite: one entry list per column, intersected.
+- GIN's pending list (`fastupdate`): rows inserted one by one wait in an unsorted list until VACUUM. Right after a bulk load the index looks slow. VACUUM before comparing.
+- Warm the cache before EXPLAIN ANALYZE (compare plans, not disk reads). Same data for every variant.
+- The planner picks by selectivity: rare word → the text index; common word → my notes by user_id, then check each.
+
+### PostgreSQL's 32,767 bind parameters
+- Every separately sent value is `$n`, numbered with 16 bits. `IN ($1…$20000)` and multi-row `VALUES` hit it at scale, never in tests.
+- One array instead: `id = ANY($1)`, `id <> ALL($1)`. Batch big inserts (same transaction = still atomic).
+- Found only because we measured a big catalog. Write the regression test, and check it fails without the fix.
+
+### Fuzzing
+- `@given(st.text())` against the endpoint: 200 or 422, never 500 (NUL bytes, quotes, tsquery operators, emoji).
+- Hypothesis works with async tests under pytest-asyncio; check `--hypothesis-show-statistics` that examples really ran.

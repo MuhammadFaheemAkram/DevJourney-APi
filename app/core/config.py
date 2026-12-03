@@ -59,6 +59,10 @@ class Settings(BaseSettings):
     login_limit_per_ip_per_minute: int = Field(default=20, ge=1)
     login_limit_per_email_per_minute: int = Field(default=5, ge=1)
     register_limit_per_ip_per_minute: int = Field(default=10, ge=1)
+    # Phase 6: the apps search on every pause in typing (250-300 ms debounce),
+    # so a fast typist sends ~3 a second for a moment. 120 a minute is plenty
+    # for a person and still stops a script from hammering the index.
+    search_limit_per_user_per_minute: int = Field(default=120, ge=1)
 
     # --- The catalog (NEW in DevJourney) -------------------------------------
     # How long a phone or a CDN may reuse a catalog answer WITHOUT asking

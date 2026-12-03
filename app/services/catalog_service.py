@@ -43,6 +43,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ConflictError, NotFoundError
+from app.core.sql_lists import id_in
 from app.domain.graph import topological_order
 from app.models import (
     CatalogRelease,
@@ -226,7 +227,7 @@ class CatalogService:
             needed: dict[str, list[str]] = {}
             edges = await self.db.scalars(
                 select(TopicPrerequisite)
-                .where(TopicPrerequisite.topic_id.in_(changed_ids))
+                .where(id_in(TopicPrerequisite.topic_id, changed_ids))  # one array parameter
                 .order_by(TopicPrerequisite.position)
             )
             for edge in edges:

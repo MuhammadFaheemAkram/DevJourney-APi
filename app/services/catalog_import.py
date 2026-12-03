@@ -14,8 +14,10 @@ the tests. One publish is ONE transaction:
     4. replace the prerequisite edges (Phase 5), stamp the topics whose
        prerequisites changed, and check the graph for cycles IN SQL
     5. RETIRE the rows that are no longer in the content (never delete)
-    6. write the release row (number = newest + 1)
-    7. COMMIT
+    6. refresh the search index for the rows this release changed (Phase 6,
+       app/services/search_index.py)
+    7. write the release row (number = newest + 1)
+    8. COMMIT
 
 ATOMIC PUBLISHING (why one transaction matters)
 -----------------------------------------------
@@ -84,7 +86,9 @@ from sqlalchemy import delete, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.sql_lists import batches, id_in, id_not_in
 from app.domain.content import Content, ContentError
+from app.services.search_index import refresh_search_index
 from app.models import (
     CatalogRelease,
     Challenge,
@@ -205,27 +209,30 @@ async def _upsert(db: AsyncSession, model, rows: list[dict], release: int) -> se
     inserted or updated (RETURNING id: skipped, unchanged rows return
     nothing). `excluded` is PostgreSQL's name for "the row I tried to insert".
     """
-    if not rows:
-        return set()
-    values = []
-    for row in rows:
-        values.append({**row, "changed_in_release": release, "retired_in_release": None})
-    statement = insert(model).values(values)
+    changed: set[str] = set()
+    # In batches: one multi-row INSERT can't carry more than 32,767 values
+    # (app/core/sql_lists.py). Same transaction, so still all or nothing.
+    for batch in batches(rows):
+        values = []
+        for row in batch:
+            values.append({**row, "changed_in_release": release, "retired_in_release": None})
+        statement = insert(model).values(values)
 
-    new_values = {"changed_in_release": release, "retired_in_release": None}
-    differences = [model.retired_in_release.is_not(None)]  # coming back counts as a change
-    for column_name in rows[0]:
-        if column_name == "id":
-            continue
-        new_values[column_name] = statement.excluded[column_name]
-        column = getattr(model, column_name)
-        # IS DISTINCT FROM: like !=, but NULL vs 'x' is "different" (!= would say NULL).
-        differences.append(column.is_distinct_from(statement.excluded[column_name]))
+        new_values = {"changed_in_release": release, "retired_in_release": None}
+        differences = [model.retired_in_release.is_not(None)]  # coming back counts as a change
+        for column_name in rows[0]:
+            if column_name == "id":
+                continue
+            new_values[column_name] = statement.excluded[column_name]
+            column = getattr(model, column_name)
+            # IS DISTINCT FROM: like !=, but NULL vs 'x' is "different" (!= would say NULL).
+            differences.append(column.is_distinct_from(statement.excluded[column_name]))
 
-    statement = statement.on_conflict_do_update(
-        index_elements=["id"], set_=new_values, where=or_(*differences)
-    ).returning(model.id)
-    return set(await db.scalars(statement))
+        statement = statement.on_conflict_do_update(
+            index_elements=["id"], set_=new_values, where=or_(*differences)
+        ).returning(model.id)
+        changed = changed | set(await db.scalars(statement))
+    return changed
 
 
 # THE SQL CROSS-CHECK FOR CYCLES
@@ -280,8 +287,8 @@ async def _sync_prerequisites(db: AsyncSession, edges: list[dict], release: int)
     # The table is small (one row per edge): replacing it is simpler than
     # working out each insert and delete, and it's inside the publish transaction.
     await db.execute(delete(TopicPrerequisite))
-    if edges:
-        await db.execute(insert(TopicPrerequisite).values(edges))
+    for batch in batches(edges):
+        await db.execute(insert(TopicPrerequisite).values(batch))
 
     cycle = await sql_cycle(db)
     if cycle is not None:  # can't happen after the Python check; if it does, publish nothing
@@ -290,7 +297,7 @@ async def _sync_prerequisites(db: AsyncSession, edges: list[dict], release: int)
     if changed:
         await db.execute(
             update(Topic)
-            .where(Topic.id.in_(changed), Topic.changed_in_release != release)
+            .where(id_in(Topic.id, changed), Topic.changed_in_release != release)
             .values(changed_in_release=release)
         )
     return changed
@@ -300,7 +307,7 @@ async def _retire_missing(db: AsyncSession, model, keep_ids: list[str], release:
     """Rows that are live but no longer in the content leave the catalog in this release."""
     result = await db.execute(
         update(model)
-        .where(model.id.not_in(keep_ids), model.retired_in_release.is_(None))
+        .where(id_not_in(model.id, keep_ids), model.retired_in_release.is_(None))
         .values(retired_in_release=release, changed_in_release=release)
     )
     return result.rowcount
@@ -377,6 +384,7 @@ async def publish_content(
 
     await _keep_retired_topics_with_their_section(db)
     await _forget_bookmarks_of_retired(db, number)
+    await refresh_search_index(db, number)
 
     db.add(
         CatalogRelease(

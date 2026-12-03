@@ -179,3 +179,60 @@ async def test_two_different_imports_at_once_make_two_releases(db):
     assert releases == [1, 2]
     numbers = list(await db.scalars(select(CatalogRelease.number).order_by(CatalogRelease.number)))
     assert numbers == [1, 2]
+
+
+# ------------------------------------- PostgreSQL's 32,767-parameter limit (Phase 6)
+
+
+async def test_a_catalog_bigger_than_one_statement_can_carry_publishes(db):
+    """
+    3,100 topics x 11 columns = 34,100 values: more than ONE statement may
+    carry (app/core/sql_lists.py). Found while measuring search on 10,000
+    topics; the upsert now goes in batches.
+    """
+
+    def change(data):
+        topics = []
+        for number in range(3100):
+            topics.append(
+                {
+                    "id": f"bulk-topic-{number}",
+                    "title": f"Bulk topic {number}",
+                    "difficulty": "BEGINNER",
+                    "estimatedMinutes": 10,
+                    "description": "Generated to cross the parameter limit.",
+                    "objectives": ["Exist"],
+                    "prerequisites": [],
+                    "resources": [],
+                }
+            )
+        data["roadmaps"].append(
+            {
+                "id": "bulk",
+                "title": "Bulk",
+                "category": "BACKEND",
+                "description": "A very large generated roadmap.",
+                "sections": [{"id": "bulk-section", "title": "Everything", "topics": topics}],
+            }
+        )
+
+    result = await publish(edited(change))
+    assert result.release == 1
+    assert await count(db, Topic) == 67 + 3100
+
+
+def test_long_id_lists_are_one_parameter():
+    from sqlalchemy.dialects import postgresql
+
+    from app.core.sql_lists import batches, id_in, id_not_in
+
+    ids = [f"t{number}" for number in range(40_000)]
+    for clause in (id_in(Topic.id, ids), id_not_in(Topic.id, ids)):
+        compiled = clause.compile(dialect=postgresql.asyncpg.dialect())
+        assert len(compiled.params) == 1  # one array, not 40,000 values
+
+    rows = [{"id": str(n), "a": 1, "b": 2} for n in range(20_000)]
+    chunks = batches(rows)
+    assert sum(len(chunk) for chunk in chunks) == 20_000
+    for chunk in chunks:
+        assert len(chunk) * (3 + 2) <= 32_767
