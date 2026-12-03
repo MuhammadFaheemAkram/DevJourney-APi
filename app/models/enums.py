@@ -72,6 +72,33 @@ class LearningEventKind(StrEnum):
     CHALLENGE_REOPENED = "CHALLENGE_REOPENED"
 
 
+class GoalPeriod(StrEnum):
+    """
+    How often a goal starts over, on the LEARNER's calendar (their time zone):
+    DAILY = every midnight, WEEKLY = every Monday (ISO weeks), MONTHLY = the 1st.
+    Both apps already had these three (Android called it "cadence").
+    """
+
+    DAILY = "DAILY"
+    WEEKLY = "WEEKLY"
+    MONTHLY = "MONTHLY"
+
+
+class GoalMode(StrEnum):
+    """
+    WHAT a goal counts (app/models/goal.py):
+      MANUAL      the learner sets the count (the apps' only kind today)
+      TOPICS      topics completed in the period   } counted automatically
+      CHALLENGES  challenges completed             } from the learning
+      MINUTES     estimated minutes of the topics  } history (Phase 2)
+    """
+
+    MANUAL = "MANUAL"
+    TOPICS = "TOPICS"
+    CHALLENGES = "CHALLENGES"
+    MINUTES = "MINUTES"
+
+
 class Platform(StrEnum):
     """Which app an installation is (app/models/device.py)."""
 

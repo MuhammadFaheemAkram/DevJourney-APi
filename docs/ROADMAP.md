@@ -24,6 +24,7 @@ After the backend come the **Android** integration and then the **iOS** integrat
 - **Android:** before the integration branch is created, the app's pending Gradle/SDK changes are committed on `main` and pushed to GitHub (the user's instruction).
 - **Phase 1 done** (2026-12-03, awaiting review): accounts, settings, the merged catalog published from `content/*.yaml` as release 1, cached public reads. 73 tests. The demo learner's streak, notes and goals move to Phases 2–3, where their tables are created. See [PHASE_1_SUMMARY.md](PHASE_1_SUMMARY.md).
 - **Phase 2 done** (2026-12-03, awaiting review): progress (last write wins + tombstones), the batch, the learning-event history, bookmarks (two FK tables), notes (client UUIDs, keyset pagination), challenge attempts, `/me/roadmaps` in 3 queries, and the demo learner's 7-day streak. 113 tests. A separate `GET /me/topics/{id}` was dropped (the apps compose Topic Detail from the offline catalog + `/me` data). See [PHASE_2_SUMMARY.md](PHASE_2_SUMMARY.md).
+- **Phase 3 done** (2026-12-03, awaiting review): goals with real periods and lazy rollover (MANUAL plus automatic TOPICS / CHALLENGES / MINUTES), streaks from the event log (gaps and islands, today's grace), `/me/dashboard` with one active-roadmap rule for both apps, `/me/analytics` with calendar and rolling ranges, demo goals. 143 tests. No Redis cache: measured query counts are small and fixed (dashboard 11, analytics 10, goals 5). See [PHASE_3_SUMMARY.md](PHASE_3_SUMMARY.md).
 
 ---
 

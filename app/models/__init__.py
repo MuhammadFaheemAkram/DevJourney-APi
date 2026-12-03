@@ -9,11 +9,14 @@ from app.models.device import Device
 from app.models.enums import (
     ChallengeStatus,
     Difficulty,
+    GoalMode,
+    GoalPeriod,
     LearningEventKind,
     Platform,
     ResourceType,
     RoadmapCategory,
 )
+from app.models.goal import Goal, GoalPeriodCount
 from app.models.learning import (
     ChallengeAttempt,
     LearningEvent,
@@ -35,6 +38,10 @@ __all__ = [
     "ChallengeStatus",
     "Device",
     "Difficulty",
+    "Goal",
+    "GoalMode",
+    "GoalPeriod",
+    "GoalPeriodCount",
     "LearningEvent",
     "LearningEventKind",
     "Note",

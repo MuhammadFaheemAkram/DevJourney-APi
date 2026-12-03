@@ -37,6 +37,8 @@ from app.services import (
     BookmarkService,
     CatalogService,
     DeviceService,
+    GoalService,
+    InsightsService,
     LearnerViewService,
     MeService,
     NoteService,
@@ -135,6 +137,14 @@ async def get_learner_view_service(db: DbSession, user: CurrentUser) -> LearnerV
     return LearnerViewService(db, user)
 
 
+async def get_goal_service(db: DbSession, user: CurrentUser) -> GoalService:
+    return GoalService(db, user)
+
+
+async def get_insights_service(db: DbSession, user: CurrentUser) -> InsightsService:
+    return InsightsService(db, user)
+
+
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 MeServiceDep = Annotated[MeService, Depends(get_me_service)]
 SettingsServiceDep = Annotated[SettingsService, Depends(get_settings_service)]
@@ -144,3 +154,5 @@ ProgressServiceDep = Annotated[ProgressService, Depends(get_progress_service)]
 BookmarkServiceDep = Annotated[BookmarkService, Depends(get_bookmark_service)]
 NoteServiceDep = Annotated[NoteService, Depends(get_note_service)]
 LearnerViewServiceDep = Annotated[LearnerViewService, Depends(get_learner_view_service)]
+GoalServiceDep = Annotated[GoalService, Depends(get_goal_service)]
+InsightsServiceDep = Annotated[InsightsService, Depends(get_insights_service)]

@@ -43,6 +43,45 @@ def percent_down(done: int, total: int) -> int:
     return done * 100 // total
 
 
+async def my_topic_state(db: AsyncSession, user_id: uuid.UUID) -> tuple[dict[str, datetime], set[str]]:
+    """
+    ONE query: {topic_id: completed_at} and {bookmarked topic ids}.
+    Shared with the dashboard (app/services/insights_service.py).
+    """
+    completed_part = select(
+        TopicProgress.topic_id.label("topic_id"),
+        TopicProgress.completed_at.label("at"),
+        literal("COMPLETED").label("kind"),
+    ).where(TopicProgress.user_id == user_id, TopicProgress.completed_at.is_not(None))
+    bookmarked_part = select(
+        TopicBookmark.topic_id.label("topic_id"),
+        TopicBookmark.created_at.label("at"),
+        literal("BOOKMARKED").label("kind"),
+    ).where(TopicBookmark.user_id == user_id)
+
+    completed: dict[str, datetime] = {}
+    bookmarked: set[str] = set()
+    for topic_id, at, kind in await db.execute(union_all(completed_part, bookmarked_part)):
+        if kind == "COMPLETED":
+            completed[topic_id] = at
+        else:
+            bookmarked.add(topic_id)
+    return completed, bookmarked
+
+
+def count_done(roadmap: RoadmapDetail, completed: dict[str, datetime]) -> int:
+    """
+    Counts only topics IN the current catalog: progress on a topic that
+    has left it (Phase 4 retirement) doesn't inflate the percentage.
+    """
+    done = 0
+    for section in roadmap.sections:
+        for topic in section.topics:
+            if topic.id in completed:
+                done = done + 1
+    return done
+
+
 class LearnerViewService:
     def __init__(self, db: AsyncSession, user: User):
         self.db = db
@@ -50,10 +89,10 @@ class LearnerViewService:
 
     async def roadmaps(self) -> list[MyRoadmapSummary]:
         snapshot = await CatalogService(self.db).snapshot()
-        completed, _bookmarked = await self._my_topic_state()
+        completed, _bookmarked = await my_topic_state(self.db, self.user_id)
         results = []
         for roadmap in snapshot.roadmaps:
-            done = self._count_done(roadmap, completed)
+            done = count_done(roadmap, completed)
             results.append(
                 MyRoadmapSummary(
                     **roadmap.model_dump(exclude={"sections"}),
@@ -66,7 +105,7 @@ class LearnerViewService:
     async def roadmap(self, roadmap_id: str) -> MyRoadmapDetail:
         snapshot = await CatalogService(self.db).snapshot()
         roadmap = find_roadmap(snapshot, roadmap_id)  # 404 before any personal query
-        completed, bookmarked = await self._my_topic_state()
+        completed, bookmarked = await my_topic_state(self.db, self.user_id)
 
         sections = []
         roadmap_done = 0
@@ -102,38 +141,3 @@ class LearnerViewService:
             completion_percent=percent_down(roadmap_done, roadmap.topic_count),
             sections=sections,
         )
-
-    async def _my_topic_state(self) -> tuple[dict[str, datetime], set[str]]:
-        """ONE query: {topic_id: completed_at} and {bookmarked topic ids}."""
-        completed_part = select(
-            TopicProgress.topic_id.label("topic_id"),
-            TopicProgress.completed_at.label("at"),
-            literal("COMPLETED").label("kind"),
-        ).where(TopicProgress.user_id == self.user_id, TopicProgress.completed_at.is_not(None))
-        bookmarked_part = select(
-            TopicBookmark.topic_id.label("topic_id"),
-            TopicBookmark.created_at.label("at"),
-            literal("BOOKMARKED").label("kind"),
-        ).where(TopicBookmark.user_id == self.user_id)
-
-        completed: dict[str, datetime] = {}
-        bookmarked: set[str] = set()
-        for topic_id, at, kind in await self.db.execute(union_all(completed_part, bookmarked_part)):
-            if kind == "COMPLETED":
-                completed[topic_id] = at
-            else:
-                bookmarked.add(topic_id)
-        return completed, bookmarked
-
-    @staticmethod
-    def _count_done(roadmap: RoadmapDetail, completed: dict[str, datetime]) -> int:
-        """
-        Counts only topics IN the current catalog: progress on a topic that
-        has left it (Phase 4 retirement) doesn't inflate the percentage.
-        """
-        done = 0
-        for section in roadmap.sections:
-            for topic in section.topics:
-                if topic.id in completed:
-                    done = done + 1
-        return done

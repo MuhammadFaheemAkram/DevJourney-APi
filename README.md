@@ -7,10 +7,10 @@ The backend for the **DevJourney** learning-hub apps:
 It is the 6th backend in the series (after SpendWise, Evently, Momentum and ConnectHub). Like the last three, it is **async**: FastAPI, SQLAlchemy `AsyncSession`, asyncpg, PostgreSQL and Alembic. It runs on port **8008**.
 
 - Plan and phases: [docs/ROADMAP.md](docs/ROADMAP.md)
-- What each phase built: [Phase 1](docs/PHASE_1_SUMMARY.md), [Phase 2](docs/PHASE_2_SUMMARY.md)
+- What each phase built: [Phase 1](docs/PHASE_1_SUMMARY.md), [Phase 2](docs/PHASE_2_SUMMARY.md), [Phase 3](docs/PHASE_3_SUMMARY.md)
 - Every concept so far, in one place: [docs/LEARNING_NOTES.md](docs/LEARNING_NOTES.md)
 
-**Status:** Phases 1–2 of 8 are done: foundation, accounts, the published catalog, and each learner's own progress, bookmarks, notes and challenge attempts. See the roadmap for what comes next.
+**Status:** Phases 1–3 of 8 are done: foundation, accounts, the published catalog; each learner's progress, bookmarks, notes and challenge attempts; goals, streaks, the dashboard and analytics. See the roadmap for what comes next.
 
 ---
 
@@ -168,7 +168,7 @@ python3.15 -m venv .venv
 .venv/bin/uvicorn app.main:app --reload --port 8008
 ```
 
-Then open http://127.0.0.1:8008/docs. The demo learner is `demo@devjourney.app`; the password is `DEMO_USER_PASSWORD` in `.env`. It has a 7-day learning streak, 8 completed Android topics (42%), bookmarks, two notes and Two Sum in progress.
+Then open http://127.0.0.1:8008/docs. The demo learner is `demo@devjourney.app`; the password is `DEMO_USER_PASSWORD` in `.env`. It has a 7-day learning streak, 8 completed Android topics (42%), bookmarks, two notes, Two Sum in progress and 4 goals (one done today).
 
 Tests use their own database (`TEST_DATABASE_URL`):
 
@@ -211,6 +211,11 @@ Paths sit under `/api/v1` (except the health checks). Errors use one shape: `{"c
 | GET | `/me/bookmarks` | ✓ | My bookmarks, newest first |
 | GET / PUT / DELETE | `/me/notes/{id}` | ✓ | Notes with the app's UUID; last write wins by `updatedAt`; soft delete |
 | GET | `/me/notes?topicId=&limit=&cursor=` | ✓ | My notes, newest first, cursor pagination |
+| GET | `/me/goals` | ✓ | My goals with the **current** period's count (a new day/week/month starts at 0 by itself) |
+| PUT / DELETE | `/me/goals/{id}` | ✓ | Create/update (last write wins) / soft delete |
+| PUT | `/me/goals/{id}/progress` | ✓ | MANUAL goals: `{count, occurredAt}` |
+| GET | `/me/dashboard` | ✓ | Streak, today, active roadmap + next topic, recent notes, open challenges, goals |
+| GET | `/me/analytics?range=` | ✓ | `WEEK`, `MONTH`, `LAST_7_DAYS`, `LAST_30_DAYS`: every day + totals |
 
 **Offline writes (how the apps will use them):** the app updates its local database at once and queues the request in an outbox. The outbox sends it when online and retries on failure; that is safe because every write is idempotent and carries the time it happened on the phone. The server keeps the newest change per item, clamps future times to now, and refuses history writes older than 30 days (`OCCURRED_AT_TOO_OLD`).
 
@@ -225,18 +230,19 @@ app/
   main.py                  FastAPI app, middleware, error handlers, lifespan
   core/                    config, async database, security (JWT, argon2), errors,
                            request-id middleware, rate limits, clock, http_cache (ETag/304)
-  domain/                  pure rules, no database: content.py (the content files), client_time.py
+  domain/                  pure rules, no database: content.py (the content files), client_time.py, periods.py
   models/                  SQLAlchemy tables: accounts, catalog + releases, personal learning state
   schemas/                 Pydantic request/response shapes (camelCase on the wire)
   repositories/            small query helpers for users, tokens, devices
   services/                the use cases: auth, account/settings, devices,
                            catalog_import (publish), catalog_service (read + snapshot),
-                           progress, bookmarks, notes, learner views (/me/roadmaps)
+                           progress, bookmarks, notes, learner views (/me/roadmaps),
+                           goals, activity (streaks, per-day counts), insights (dashboard, analytics)
   api/                     routes + dependencies (DbSession, CurrentUser, services)
 content/                   the catalog, as YAML (see "The catalog")
 scripts/                   import_content.py, seed_demo_data.py
 alembic/                   migrations
-tests/                     113 tests against a real PostgreSQL test database
+tests/                     143 tests against a real PostgreSQL test database
 docs/                      roadmap, phase summaries, learning notes
 ```
 
@@ -270,6 +276,10 @@ The layers are the same as ConnectHub's: **route → service → repository/SQL 
 - **Two bookmark tables with real foreign keys** instead of Android's polymorphic `(targetId, targetType)`.
 - **Deleting catalog content never deletes learner history:** bookmarks cascade, but progress, events, notes and attempts block the import with a clear message (Phase 4 adds retiring).
 - **My roadmaps in 3 queries**, whatever the progress: the catalog from memory plus one `UNION ALL` for my state.
+- **Goals start over by themselves** (Phase 3): the current period is computed from now in the learner's time zone, and manual counts are stored per period. No midnight job.
+- **Goals can count automatically** (topics, challenges, minutes) from the history, next to manual goals.
+- **Streaks from the history** with gaps-and-islands SQL and today's grace; un-completing a topic never erases a learning day.
+- **One "active roadmap" rule for both apps:** the selected roadmap, else the one you're furthest along in, else the first unfinished one.
 
 ---
 
@@ -283,3 +293,6 @@ The layers are the same as ConnectHub's: **route → service → repository/SQL 
 6. Complete a topic with `occurredAt` one hour ago, then send `"completed": false` with a time two hours ago. What does the response say, and why? Which field tells the app that its change lost?
 7. Remove `sorted(...)` in `ProgressService.set_topics` and run `pytest -k deadlock`. Read PostgreSQL's error, then explain the fix.
 8. Run `EXPLAIN ANALYZE` on the notes list query for one user. Does it use `ix_notes_user_live_updated`? Is there a Sort step?
+9. Create a DAILY TOPICS goal, complete a topic, then move the test clock past midnight (`frozen_clock.set(...)`). Which row was reset? (Trick question.)
+10. Run the streak query from `app/services/activity.py` in `psql` for the demo learner without the final `GROUP BY`. Look at the `island` column.
+11. Change the demo learner's time zone to `Pacific/Kiritimati` (UTC+14). Does the dashboard's `today` change? Do past learning days move? Why not?

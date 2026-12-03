@@ -15,7 +15,11 @@ Demo data for trying the API and the apps.
        - 2 bookmarked topics, 1 bookmarked resource
        - 2 notes (one about a topic)
        - Two Sum in progress, with solution notes
-     Goals arrive with Phase 3.
+  4. gives the demo learner 4 goals if it has none (Phase 3):
+       - "1 topic a day"            DAILY   TOPICS      (done today)
+       - "5 hours this week"        WEEKLY  MINUTES     (counted from the streak)
+       - "2 challenges this month"  MONTHLY CHALLENGES  (0 so far)
+       - "Read docs 3 times a week" WEEKLY  MANUAL      (1 so far)
 """
 
 import asyncio
@@ -31,14 +35,41 @@ from app.core.config import PROJECT_ROOT, settings
 from app.core.database import SessionLocal, engine
 from app.core.security import hash_password
 from app.domain.content import load_content
-from app.models import ChallengeStatus, LearningEvent, User, UserSettings
+from app.models import ChallengeStatus, Goal, GoalMode, GoalPeriod, LearningEvent, User, UserSettings
+from app.schemas.insights import GoalProgressWrite, GoalWrite
 from app.schemas.learning import ChallengeAttemptUpdate, NoteWrite, TopicProgressBatch
-from app.services import BookmarkService, CatalogService, NoteService, ProgressService
+from app.services import BookmarkService, CatalogService, GoalService, NoteService, ProgressService
 from app.services.catalog_import import import_content
 
 DEMO_EMAIL = "demo@devjourney.app"
 DEMO_NAME = "Demo Learner"
 DEMO_TIME_ZONE = "Asia/Karachi"
+
+
+async def seed_goals(session, user: User) -> None:
+    await seed_goals_with(GoalService(session, user))  # copies user.id now (see seed_learning_state)
+
+
+async def seed_goals_with(goals: GoalService) -> None:
+    now = clock.utc_now()
+    created = now - timedelta(days=7)
+    specs = [
+        ("1 topic a day", GoalPeriod.DAILY, GoalMode.TOPICS, 1),
+        ("5 hours this week", GoalPeriod.WEEKLY, GoalMode.MINUTES, 300),
+        ("2 challenges this month", GoalPeriod.MONTHLY, GoalMode.CHALLENGES, 2),
+        ("Read docs 3 times a week", GoalPeriod.WEEKLY, GoalMode.MANUAL, 3),
+    ]
+    manual_id = None
+    for index, (title, period, mode, target) in enumerate(specs):
+        goal_id = uuid.uuid4()
+        created = created + timedelta(minutes=index)  # distinct times: the list keeps this order
+        await goals.put(
+            goal_id,
+            GoalWrite(title=title, period=period, mode=mode, target_count=target, created_at=created, updated_at=created),
+        )
+        if mode == GoalMode.MANUAL:
+            manual_id = goal_id
+    await goals.set_progress(manual_id, GoalProgressWrite(count=1, occurred_at=now - timedelta(hours=2)))
 
 
 async def seed() -> None:
@@ -61,14 +92,23 @@ async def seed() -> None:
                 print(f"{DEMO_EMAIL} already exists; added the demo learning state.")
             else:
                 print(f"{DEMO_EMAIL} already exists.")
+            # Created before Phase 3 (no goals yet)? Add them once.
+            # refresh(): reload `existing`, which earlier ROLLBACKs may have expired.
+            await session.refresh(existing)
+            has_goals = await session.scalar(select(Goal.id).where(Goal.user_id == existing.id).limit(1))
+            if has_goals is None:
+                await seed_goals(session, existing)
+                print("Added the demo goals.")
         else:
             user = User(email=DEMO_EMAIL, name=DEMO_NAME, hashed_password=await hash_password(settings.demo_user_password))
             session.add(user)
             await session.flush()
             session.add(UserSettings(user_id=user.id, time_zone=DEMO_TIME_ZONE, selected_roadmap_id="android"))
             await session.commit()
+            goals = GoalService(session, user)  # before the learning state's ROLLBACK expires `user`
             await seed_learning_state(session, user)
-            print(f"Created {DEMO_EMAIL} (password: DEMO_USER_PASSWORD from .env) with a 7-day streak.")
+            await seed_goals_with(goals)
+            print(f"Created {DEMO_EMAIL} (password: DEMO_USER_PASSWORD from .env) with a 7-day streak and 4 goals.")
     await engine.dispose()
 
 

@@ -140,3 +140,52 @@ SELECT * FROM topic_progress WHERE user_id = $1 AND topic_id = $2 FOR UPDATE;
 ### ROLLBACK expires objects
 - After `rollback()`, every loaded ORM object is expired; touching an attribute triggers a hidden query → `MissingGreenlet` in async code.
 - Copy what you need (ids) before anything that may roll back.
+
+---
+
+## Phase 3: Goals, Streaks, Dashboard and Analytics
+
+### Lazy rollover (no midnight job)
+- Compute the current period from now + the user's zone on every read.
+- Store manual counts PER PERIOD; a new period has no row = 0. Automatic goals store nothing: they're computed from the history.
+- No cron, no missed runs, no "midnight" in 24 zones, and old periods stay as history.
+
+### Half-open ranges
+- `[start, end)`: `start <= day < end`. The end is the next period's start.
+- Show people the inclusive last day (`end - 1 day`) only in the response.
+
+### Weeks and months
+- ISO weeks start on Monday: `monday = day - timedelta(days=day.weekday())`.
+- Next month: watch December → January of the next year.
+
+### Gaps and islands
+```sql
+SELECT MIN(d), MAX(d), COUNT(*)
+FROM (SELECT d, d - CAST(ROW_NUMBER() OVER (ORDER BY d) AS integer) AS island FROM days) t
+GROUP BY island;
+```
+- Consecutive dates share the same `d - row_number`; a gap changes it.
+- Current streak: the newest run, if it ends today or yesterday (today's grace).
+
+### History rules for numbers
+- A completion counts on its day even if undone later (you did learn it).
+- Each topic counts once per window (distinct), but each day you learned is a learning day.
+
+### Idempotent counters
+- PUT the absolute count for a period, never "+1". Retries can't double count.
+- The client's `occurredAt` picks the period (a late sync still lands on the right day).
+- Put every dimension that changes meaning in the key: `(goal, period, period_start)`.
+
+### Filling empty days
+```sql
+SELECT d.day, COUNT(e.*) FROM generate_series(:start, :last, interval '1 day') AS d(day)
+LEFT JOIN events e ON e.local_date = d.day GROUP BY d.day ORDER BY d.day;
+```
+- `COUNT(CASE WHEN kind = 'X' THEN 1 END)` counts one kind of row; `COALESCE(SUM(...), 0)` for empty days.
+
+### Fixed query counts for lists
+- Load every goal, every count they need, every completion since the earliest start: 3 queries. Then assign in Python.
+- Measure: dashboard 11, analytics 10, goals 5, whatever the data size.
+
+### Calendar vs rolling windows
+- Calendar (this week, this month) start on a boundary and fill up. Rolling (last 7 days) always cover N days.
