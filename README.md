@@ -7,7 +7,7 @@ The backend for the **DevJourney** learning-hub apps:
 It is the 6th backend in the series (after SpendWise, Evently, Momentum and ConnectHub). Like the last three, it is **async**: FastAPI, SQLAlchemy `AsyncSession`, asyncpg, PostgreSQL and Alembic. It runs on port **8008**.
 
 - Plan and phases: [docs/ROADMAP.md](docs/ROADMAP.md)
-- What each phase built: [Phase 1](docs/PHASE_1_SUMMARY.md), [Phase 2](docs/PHASE_2_SUMMARY.md), [Phase 3](docs/PHASE_3_SUMMARY.md), [Phase 4](docs/PHASE_4_SUMMARY.md), [Phase 5](docs/PHASE_5_SUMMARY.md), [Phase 6](docs/PHASE_6_SUMMARY.md)
+- What each phase built: [Phase 1](docs/PHASE_1_SUMMARY.md), [Phase 2](docs/PHASE_2_SUMMARY.md), [Phase 3](docs/PHASE_3_SUMMARY.md), [Phase 4](docs/PHASE_4_SUMMARY.md), [Phase 5](docs/PHASE_5_SUMMARY.md), [Phase 6](docs/PHASE_6_SUMMARY.md), [Phase 7](docs/PHASE_7_SUMMARY.md)
 - Every concept so far, in one place: [docs/LEARNING_NOTES.md](docs/LEARNING_NOTES.md)
 
 **Status:** Phases 1–6 of 8 are done: foundation, accounts, the published catalog; each learner's progress, bookmarks, notes and challenge attempts; goals, streaks, the dashboard and analytics; the CMS (drafts, review, publish, audit) and catalog deltas; the learning graph (prerequisites across roadmaps, locked/ready topics, "what next?") and spaced review; full-text search over the catalog and your notes (ranking, search as you type, "did you mean"). See the roadmap for what comes next.
@@ -164,7 +164,7 @@ So the apps keep working fully offline, as today, and the network is only used t
 
 ## Quick Start
 
-Requirements: Python 3.15, PostgreSQL 18 (Postgres.app). The `.env` file holds the database URLs, the JWT secret and the demo password; it is git-ignored and never printed.
+Requirements: Python 3.15, PostgreSQL 18 (Postgres.app), Redis (Phase 7: `brew services run redis`). The `.env` file holds the database URLs, the JWT secret and the demo password; it is git-ignored and never printed.
 
 ```bash
 python3.15 -m venv .venv
@@ -185,6 +185,14 @@ python3.15 -m venv .venv
 ```bash
 .venv/bin/uvicorn app.main:app --reload --port 8008
 ```
+
+The worker (Phase 7: reminders, exports, account deletion) runs next to it, in a second terminal:
+
+```bash
+.venv/bin/arq app.jobs.worker.WorkerSettings
+```
+
+Pushes go to the server log (`PUSH_PROVIDER=log`) until a Firebase key is set (`PUSH_PROVIDER=fcm` + `FIREBASE_CREDENTIALS_FILE`; check it with `python -m scripts.check_fcm`).
 
 Then open http://127.0.0.1:8008/docs. The demo learner is `demo@devjourney.app`; the password is `DEMO_USER_PASSWORD` in `.env`. It has a 7-day learning streak, 8 completed Android topics (42%), bookmarks, two notes, Two Sum in progress and 4 goals (one done today). For the CMS, the seed also creates `editor@devjourney.app` (EDITOR) and `admin@devjourney.app` (ADMIN) with the same password. These are demo accounts only; a real server gets its first admin from `scripts/set_role.py`.
 
@@ -212,8 +220,8 @@ Paths sit under `/api/v1` (except the health checks). Errors use one shape: `{"c
 | POST | `/auth/logout` | – | Revoke the session (always 204) |
 | GET / PATCH | `/me` | ✓ | Your profile; PATCH changes the name |
 | GET | `/me/devices` | ✓ | Your signed-in devices |
-| PUT / DELETE | `/me/devices/{installationId}` | ✓ | Register / forget a device (push token comes in Phase 7) |
-| GET / PATCH | `/settings` | ✓ | Time zone, reminder on/off + time (`"HH:MM"`), selected roadmap |
+| PUT / DELETE | `/me/devices/{installationId}` | ✓ | Register / forget a device and its FCM push token |
+| GET / PATCH | `/settings` | ✓ | Time zone, daily reminder on/off + time (`"HH:MM"`), streak alert, weekly summary, selected roadmap |
 | GET | `/catalog` | – | The whole published catalog (cached, see above) |
 | GET | `/roadmaps`, `/roadmaps/{id}` | – | Roadmap cards with computed counts and hours; one roadmap with sections and topics |
 | GET | `/topics/{id}` | – | One topic: objectives, resources, challenges, prerequisites, what it unlocks, previous/next in path order |
@@ -240,6 +248,12 @@ Paths sit under `/api/v1` (except the health checks). Errors use one shape: `{"c
 | GET | `/me/dashboard` | ✓ | Streak, today, active roadmap + next READY topic, reviews due, recent notes, open challenges, goals |
 | GET | `/me/analytics?range=` | ✓ | `WEEK`, `MONTH`, `LAST_7_DAYS`, `LAST_30_DAYS`: every day + totals |
 | GET | `/search?q=&kind=&limit=&offset=` | ✓ | Roadmaps, topics, resources, challenges and **your** notes, grouped and ranked, with highlighted titles and snippets; prefix while typing; `correctedQuery` ("did you mean") and `matchedAllWords` |
+| GET | `/me/reminders` | ✓ | The three reminders: local time, next moment (UTC), last outcome; devices that can receive them |
+| POST | `/me/reminders/test` | ✓ | A test notification to all my devices, now |
+| POST | `/me/exports` | ✓ | "Download my data": 202, built by the worker (3 a day) |
+| GET | `/me/exports`, `/me/exports/{id}` | ✓ | Status; when READY, a download link valid 15 minutes |
+| GET | `/exports/{id}/download?expires=&signature=` | link | The ZIP (JSON + notes as Markdown); the signed link is the permission |
+| POST | `/me/deletion` | ✓ | `{password}` → 202: the account is gone for you at once; the data follows in the background |
 | GET | `/admin/draft`, `/admin/draft/diff` | editor | The draft: revision, problems, what would change |
 | GET / PUT / DELETE | `/admin/draft/{kind}/{id}` | editor | Edit one roadmap / section / topic / resource / challenge (`If-Match`, `If-None-Match: *`) |
 | POST / GET | `/admin/reviews`, `/admin/reviews/{id}` | editor | Submit the draft; read reviews with their diff |
@@ -264,9 +278,11 @@ app/
                            sql_lists (PostgreSQL's 32,767-parameter limit)
   domain/                  pure rules, no database: content.py (the content files), content_diff.py,
                            client_time.py, periods.py, graph.py (cycles, path order, locked/ready),
-                           search_text.py (query parsing, edit distance, highlights)
+                           search_text.py (query parsing, edit distance, highlights),
+                           reminders.py (when, whether and what: DST-safe times, the rules, the texts)
   models/                  SQLAlchemy tables: accounts, catalog + releases, personal learning state,
-                           search (the catalog's search index and vocabulary)
+                           search (the catalog's search index and vocabulary),
+                           reminder schedules, data exports
   schemas/                 Pydantic request/response shapes (camelCase on the wire)
   repositories/            small query helpers for users, tokens, devices
   services/                the use cases: auth, account/settings, devices,
@@ -275,12 +291,15 @@ app/
                            goals, activity (streaks, per-day counts), insights (dashboard, analytics),
                            draft_service + review_service + audit (the CMS),
                            recommendation (path, /me/next), spaced_review,
-                           search_index (kept in step with releases) + search_service
+                           search_index (kept in step with releases) + search_service,
+                           reminder_service, push_delivery, export_service
+  jobs/                    the arq worker (Phase 7): reminder_jobs, export_jobs, account_jobs, worker.py
   api/                     routes + dependencies (DbSession, CurrentUser, services)
 content/                   the catalog, as YAML (see "The catalog")
-scripts/                   import_content.py, seed_demo_data.py, set_role.py, measure_search.py
+scripts/                   import_content.py, seed_demo_data.py, set_role.py, measure_search.py,
+                           measure_reminders.py, check_fcm.py
 alembic/                   migrations
-tests/                     250 tests against a real PostgreSQL test database (+ Hypothesis property tests)
+tests/                     304 tests against a real PostgreSQL test database (+ Hypothesis property tests)
 docs/                      roadmap, phase summaries, learning notes
 ```
 
@@ -331,6 +350,10 @@ The layers are the same as ConnectHub's: **route → service → repository/SQL 
 - **A separate index table for the catalog, a generated column for notes:** the catalog changes only at publish and must show only published content, so its index is refreshed inside the publish transaction, only for the rows the release stamped. Notes change all day, so PostgreSQL recomputes their vector on every write.
 - **"Did you mean" from published words only:** a vocabulary built from notes would leak them to other learners.
 - **Highlight parts (`[{text, highlighted}]`), not offsets:** Kotlin, Swift and Python count string positions differently.
+- **Reminders are an index scan** (Phase 7): each enabled reminder stores its next moment in UTC; a cron each minute claims only what's due (`FOR UPDATE SKIP LOCKED`) and recomputes the next moment from the wall clock (DST-safe). 1.5 ms per idle minute at 250,000 rows; 27,000 due in one minute in 7 s.
+- **Reminders decide at send time, and at most once:** the rules see fresh facts (learned today? streak at risk?), the outcome is committed before the push, late ones are dropped, nudges are limited to one per kind per day with a quiet gap.
+- **Exports behind a signed link** (HMAC, 15 minutes), so the phone's system downloader can fetch them without our login header; the files are written atomically and deleted after a day.
+- **Account deletion is immediate for the user, asynchronous for the data:** sessions, devices and reminders end in the request; a job (with a sweeper) removes the rest.
 - **Long id lists are one array parameter** (`= ANY($1)`) and big inserts are batched: PostgreSQL allows 32,767 parameters per statement (found by measuring a 10,000-topic catalog).
 
 ---
@@ -362,3 +385,8 @@ The layers are the same as ConnectHub's: **route → service → repository/SQL 
 23. Run the catalog query from `SearchService` with `EXPLAIN ANALYZE` for a common word. Where is the time spent? Then remove the `in_page` condition around `ts_headline` and compare.
 24. Rename the section `android-kotlin` in the CMS and publish. Which `search_documents` rows have a new `xmin`? Why those?
 25. Run `scripts/measure_search.py --small`, then drop `ix_notes_search` and run the notes EXPLAIN by hand. When does PostgreSQL still find your notes fast, and why?
+26. Compute `next_fire_at(DAILY, "America/New_York", time(2, 30), after=...)` for the night of 2027-03-14. What local time comes back, and why not 02:30?
+27. Set the demo learner's daily reminder two minutes from now, run the worker, and watch `GET /me/reminders`. Then complete a topic and do it again. Which outcome do you get?
+28. Stop the worker for 5 minutes around a reminder's time, then start it. Then do it for 35 minutes. What do `lastOutcome` and the worker log say each time?
+29. Take a download link, change one character of `expires`, and request it. Then compute the right signature yourself with `hmac` in Python. Why can't a client do that?
+30. In `send_reminder`, move the text building (`_message`) back before the first commit and run `test_the_weekly_summary`. Read the error, then explain what it would have broken in production.

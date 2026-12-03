@@ -8,6 +8,9 @@ Docs:  http://127.0.0.1:8008/docs
 (8000 Movie, 8001 SpendWise, 8002 Evently, 8003/8005 fake push providers,
 8004 Momentum, 8006/8007 ConnectHub.)
 
+Phase 7: the WORKER runs next to it (reminders, exports, account deletion):
+    arq app.jobs.worker.WorkerSettings
+
 ONE PROCESS, ONE EVENT LOOP (as in Evently, Momentum and ConnectHub): every
 `async def` endpoint runs on it, taking turns at each `await`.
 """
@@ -25,6 +28,7 @@ from app.core.database import engine
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import setup_logging
 from app.core.middleware import request_context_middleware
+from app.core.queue import close_queue
 
 # Configure logging FIRST, so everything below can log.
 setup_logging(settings.log_level, settings.log_json)
@@ -35,6 +39,7 @@ logger = logging.getLogger(__name__)
 async def lifespan(api: FastAPI) -> AsyncIterator[None]:
     """Startup before `yield`, shutdown after it."""
     yield  # the app serves requests while we're paused here
+    await close_queue()  # Phase 7: the Redis connection used to start jobs
     await engine.dispose()
 
 

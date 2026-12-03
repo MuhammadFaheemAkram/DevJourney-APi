@@ -59,7 +59,17 @@ async def request_context_middleware(request: Request, call_next) -> Response:
 
 
 # Every path that answers with ONE learner's data (Phase 2).
-PRIVATE_PREFIXES = ("/api/v1/me", "/api/v1/settings", "/api/v1/auth", "/api/v1/admin")
+# Phase 7 added /search: its answers include the learner's OWN notes (Phase 6
+# forgot it: a shared cache could have kept one learner's note titles), and
+# /exports (the download sets no-store itself too).
+PRIVATE_PREFIXES = (
+    "/api/v1/me",
+    "/api/v1/settings",
+    "/api/v1/auth",
+    "/api/v1/admin",
+    "/api/v1/search",
+    "/api/v1/exports",
+)
 
 
 def add_private_cache_header(request: Request, response: Response) -> None:

@@ -5,7 +5,22 @@ New feature later? Add its router file and one include_router line here.
 
 from fastapi import APIRouter
 
-from app.api.routes import admin, auth, bookmarks, catalog, goals, graph, insights, learning, me, notes, search, settings
+from app.api.routes import (
+    admin,
+    auth,
+    bookmarks,
+    catalog,
+    exports,
+    goals,
+    graph,
+    insights,
+    learning,
+    me,
+    notes,
+    reminders,
+    search,
+    settings,
+)
 
 api_router = APIRouter()
 api_router.include_router(auth.router)
@@ -19,4 +34,6 @@ api_router.include_router(goals.router)
 api_router.include_router(insights.router)
 api_router.include_router(graph.router)
 api_router.include_router(search.router)
+api_router.include_router(reminders.router)
+api_router.include_router(exports.router)
 api_router.include_router(admin.router)

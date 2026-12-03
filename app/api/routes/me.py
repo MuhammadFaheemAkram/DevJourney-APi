@@ -6,6 +6,7 @@ Your own account (under /api/v1, login required):
     GET    /me/devices                    the installations you're logged in on
     PUT    /me/devices/{installationId}   register / update this installation (+ push token)
     DELETE /me/devices/{installationId}   stop reminders to it (logout does this too)
+    POST   /me/deletion                   delete my account (Phase 7; password required)
 
 Your learning data has its own route files: learning.py (progress, challenges,
 my roadmaps), bookmarks.py and notes.py, all under /me as well.
@@ -17,6 +18,7 @@ from fastapi import APIRouter, status
 
 from app.api.deps import CurrentUser, DeviceServiceDep, MeServiceDep
 from app.schemas import DeviceRegister, DeviceResponse, MeResponse, MeUpdate
+from app.schemas.exports import DeletionRequest, DeletionResponse
 
 router = APIRouter(prefix="/me", tags=["Me"])
 
@@ -52,3 +54,19 @@ async def register_device(installation_id: uuid.UUID, body: DeviceRegister, serv
 async def remove_device(installation_id: uuid.UUID, service: DeviceServiceDep):
     """Stop reminders to that installation. Always 204 (also for ids that aren't yours)."""
     await service.remove(installation_id)
+
+
+@router.post("/deletion", response_model=DeletionResponse, status_code=status.HTTP_202_ACCEPTED)
+async def delete_account(body: DeletionRequest, service: MeServiceDep):
+    """
+    `{"password": "..."}`. 202: from now on the account is gone for you (every
+    session ends, no more reminders); the data is removed in the background
+    within minutes. Want a copy first? POST /me/exports BEFORE this.
+
+    **422 WRONG_PASSWORD** · **409 STAFF_ACCOUNT** (editors and admins) · **429** too many tries.
+    """
+    await service.request_deletion(body.password)
+    return DeletionResponse(
+        status="DELETING",
+        message="Your account has been deleted. Your data will be removed within a few minutes.",
+    )

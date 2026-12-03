@@ -192,3 +192,46 @@ class SearchKind(StrEnum):
     RESOURCE = "RESOURCE"
     CHALLENGE = "CHALLENGE"
     NOTE = "NOTE"
+
+
+class ReminderKind(StrEnum):
+    """
+    Phase 7: the three reminders (app/domain/reminders.py has the rules).
+
+        DAILY          at the learner's own time; skipped if they already learned today
+        STREAK         20:00 their time, only when the streak would end at midnight
+        WEEKLY_DIGEST  Monday 08:00 their time: last week in one line
+    """
+
+    DAILY = "DAILY"
+    STREAK = "STREAK"
+    WEEKLY_DIGEST = "WEEKLY_DIGEST"
+
+
+class ReminderOutcome(StrEnum):
+    """What happened the last time a reminder was due (GET /me/reminders shows it)."""
+
+    SENT = "SENT"
+    SKIPPED_LEARNED_TODAY = "SKIPPED_LEARNED_TODAY"  # the daily nudge isn't needed
+    SKIPPED_NOT_AT_RISK = "SKIPPED_NOT_AT_RISK"  # no streak, or already learned today
+    SKIPPED_ALREADY_SENT = "SKIPPED_ALREADY_SENT"  # this kind already went out today / this week
+    SKIPPED_QUIET = "SKIPPED_QUIET"  # another nudge went out less than the quiet gap ago
+    SKIPPED_INACTIVE = "SKIPPED_INACTIVE"  # nothing learned for weeks: no digest
+    SKIPPED_NO_DEVICE = "SKIPPED_NO_DEVICE"  # no device with a push token
+    SKIPPED_LATE = "SKIPPED_LATE"  # couldn't go out on time (worker or Redis was down)
+    FAILED = "FAILED"  # FCM refused every device
+
+
+class ExportStatus(StrEnum):
+    """
+    Phase 7: a "download my data" job.
+
+        PENDING -> RUNNING -> READY -> EXPIRED (file deleted after a day)
+                           -> FAILED
+    """
+
+    PENDING = "PENDING"
+    RUNNING = "RUNNING"
+    READY = "READY"
+    FAILED = "FAILED"
+    EXPIRED = "EXPIRED"

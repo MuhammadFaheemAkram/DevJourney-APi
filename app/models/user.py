@@ -44,6 +44,11 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     # A disabled account can't use the API (403), but its data is kept.
     disabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Phase 7: the learner asked to delete the account (POST /me/deletion).
+    # From that moment it behaves as if it were already gone (logins fail,
+    # tokens stop working, no pushes); a background job removes the data
+    # (app/jobs/account_jobs.py) and finally this row.
+    deletion_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     # One-to-one. lazy="raise": async code must load it on purpose
     # (selectinload / a separate query), never by accident.
@@ -51,7 +56,11 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     @property
     def is_active(self) -> bool:
-        return self.disabled_at is None
+        return self.disabled_at is None and self.deletion_requested_at is None
+
+    @property
+    def is_being_deleted(self) -> bool:
+        return self.deletion_requested_at is not None
 
     def __repr__(self) -> str:
         return f"<User {self.email}>"

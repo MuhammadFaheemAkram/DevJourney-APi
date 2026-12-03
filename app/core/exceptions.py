@@ -97,6 +97,17 @@ class EmailTakenError(ConflictError):
     code = "EMAIL_TAKEN"
 
 
+class GoneError(AppError):
+    """
+    410 Gone: it existed, and it's gone for good (an expired download link,
+    a deleted export file). Unlike 404, the app knows not to retry: it asks
+    for a new link or a new export instead.
+    """
+
+    status_code = status.HTTP_410_GONE
+    code = "GONE"
+
+
 class PreconditionFailedError(AppError):
     """
     412: the If-Match / If-None-Match header doesn't hold. "You edited

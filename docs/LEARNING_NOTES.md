@@ -370,3 +370,48 @@ SELECT ... WHERE is_cycle LIMIT 1
 ### Fuzzing
 - `@given(st.text())` against the endpoint: 200 or 422, never 500 (NUL bytes, quotes, tsquery operators, emoji).
 - Hypothesis works with async tests under pytest-asyncio; check `--hypothesis-show-statistics` that examples really ran.
+
+
+## Phase 7: Reminders, Push, Export, Deletion
+
+### A first worker
+- Some work has no request to ride on: a reminder at 09:00, a ZIP that takes seconds, a deletion in batches. A separate process (arq on Redis) runs it.
+- The API must not need the worker: every job's work is also a ROW (schedule, export, deletion request), and sweepers re-queue what was lost.
+- Commit the row, THEN enqueue. Job ids make enqueueing idempotent (arq ignores an id it already has).
+
+### Scheduling by index
+- Store the next moment as a UTC instant, index it, and each minute read `next_fire_at <= now`. Cost follows what's DUE, not how many users exist (1.5 ms idle at 250k rows).
+- Claim with `SELECT ... FOR UPDATE SKIP LOCKED`, advance, commit, then fan out one job per user (the expensive part, spread over worker slots).
+- Recompute the next moment from the WALL CLOCK in the user's zone every time. "+24 h" drifts an hour at each DST change.
+- zoneinfo: a non-existent time (spring gap) fires after the jump; an ambiguous one (fall fold) fires at the first occurrence (fold=0) and only once.
+
+### Delivery semantics
+- At most once: commit the outcome BEFORE pushing. A crash loses one reminder, never sends two. (Exactly-once doesn't exist across two systems without the receiver's help.)
+- Rescue jobs that got lost (pending for minutes), but drop anything later than a cutoff: a late nudge is noise.
+- Decide at SEND time on fresh facts ("learned today?"), not at schedule time.
+- Fatigue rules: once per kind per day, a quiet gap between nudges, collapse keys (replace, don't stack), channels users can mute, dead tokens removed.
+
+### A lock you didn't know you released
+- `rollback()` ends the transaction: it releases every row lock and expires every loaded object. A helper that "ends its read-only transaction" inside your locked section silently breaks your locking.
+- Fix: do the locked part, commit, then call helpers that manage their own transaction.
+
+### Tests that really race
+- Two coroutines with `asyncio.gather` often don't overlap: the first commits before the second starts. A test that passes with the protection REMOVED proves nothing.
+- Force the overlap: hold the lock in a second session while the code runs; or make the "check" miss on purpose so only the constraint can stop the duplicate.
+- Sabotage check: break the guarantee, run the test, it must fail. Then restore.
+
+### Signed links
+- A URL can carry its own permission: HMAC(key, "id.expires"). Change any byte and it no longer verifies. Compare with `hmac.compare_digest` (constant time).
+- Short expiry limits the damage of a leaked link; asking for a fresh one is free.
+- Derive purpose-specific keys from one secret with a label (domain separation).
+
+### Files
+- Write to `name.part`, then `os.replace` (atomic in one directory): readers see nothing or everything.
+- Stream big exports page by page (keyset), and do CPU work (zip compression) in a thread so the event loop stays free.
+- Files aren't rows: CASCADE never reaches them. Deleting an account means deleting its files explicitly.
+
+### Account deletion
+- Immediate for the user (tokens, devices, schedules: 401 on the next request), asynchronous for the data, with a sweeper.
+- Ask for the password again; answer a wrong one with 422, not 401 (a 401 makes the app think the session ended).
+- Shared history keeps its rows with `ON DELETE SET NULL`; staff accounts aren't self-deleted.
+- Measure before batching: 23,000 rows took 32 ms. Batches are insurance for millions, not a necessity here.

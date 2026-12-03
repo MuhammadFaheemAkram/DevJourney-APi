@@ -33,3 +33,14 @@ PyJWT==2.15.1
 # NEW: reads the catalog's content files (content/*.yaml, "content as code").
 # Always yaml.safe_load: plain yaml.load can build arbitrary Python objects.
 PyYAML==6.0.3
+
+# Phase 7: the first BACKGROUND WORKER in DevJourney (reminders, exports,
+# account deletion). Redis + arq, the job queue on Redis, as in Momentum and
+# ConnectHub. arq 0.28 needs redis-py < 6, so redis-py is pinned to the last 5.x.
+redis==5.3.1
+arq==0.28.0
+
+# Phase 7: Firebase Cloud Messaging (reminder pushes), as in ConnectHub. The
+# official Admin SDK: OAuth with the service-account key, the FCM v1 message
+# format (Android + APNs options), typed errors and send_each_async.
+firebase-admin==7.8.0

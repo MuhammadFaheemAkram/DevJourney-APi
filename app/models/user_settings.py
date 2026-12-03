@@ -14,6 +14,12 @@ The `user_settings` table: ONE row per user, created with the account.
     selected_roadmap_id the roadmap the learner is following (Android already
                         had this setting; the apps preselect the platform
                         roadmap: Android -> "android", iOS -> "ios")
+    streak_reminder_enabled   (Phase 7) "your streak ends at midnight", 20:00
+                              their time, only on days the streak is at risk
+    weekly_digest_enabled     (Phase 7) Monday 08:00 their time: last week in one line
+                        Both default to ON: they only ever reach a phone whose
+                        user allowed notifications, and they're the reminders
+                        learners keep (the daily one is opt-in: it fires every day).
 
 WHAT IS NOT HERE (and why)
   - theme (system/light/dark) and dynamic color: a choice per DEVICE (dark
@@ -53,6 +59,10 @@ class UserSettings(TimestampMixin, Base):
     reminder_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # TIME WITHOUT TIME ZONE on purpose: a time of day on the learner's own clock.
     reminder_time: Mapped[time] = mapped_column(Time(), default=DEFAULT_REMINDER_TIME, server_default="09:00")
+
+    # Phase 7 (when they fire: app/domain/reminders.py).
+    streak_reminder_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    weekly_digest_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
 
     # ON DELETE SET NULL: if a roadmap is ever removed from the catalog, the
     # setting just goes back to "none" instead of blocking the removal.

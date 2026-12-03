@@ -26,6 +26,9 @@ async def test_default_settings(user_client):
         "reminderEnabled": False,
         "reminderTime": "09:00",
         "selectedRoadmapId": None,
+        # Phase 7: on by default (the daily reminder stays opt-in).
+        "streakReminderEnabled": True,
+        "weeklyDigestEnabled": True,
     }
 
 

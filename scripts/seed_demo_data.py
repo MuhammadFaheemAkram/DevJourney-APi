@@ -47,6 +47,7 @@ from app.schemas.insights import GoalProgressWrite, GoalWrite
 from app.schemas.learning import ChallengeAttemptUpdate, NoteWrite, TopicProgressBatch
 from app.services import BookmarkService, CatalogService, GoalService, NoteService, ProgressService
 from app.services.draft_service import DraftHasEditsError, publish_files
+from app.services.reminder_service import sync_reminder_schedules
 
 DEMO_EMAIL = "demo@devjourney.app"
 DEMO_NAME = "Demo Learner"
@@ -104,7 +105,10 @@ async def seed() -> None:
                 )
                 session.add(account)
                 await session.flush()
-                session.add(UserSettings(user_id=account.id, time_zone=DEMO_TIME_ZONE))
+                account_settings = UserSettings(user_id=account.id, time_zone=DEMO_TIME_ZONE)
+                session.add(account_settings)
+                await session.flush()
+                await sync_reminder_schedules(session, account_settings, clock.utc_now())  # Phase 7
                 print(f"Created {email} ({role.value}).")
         await session.commit()
 
@@ -129,7 +133,14 @@ async def seed() -> None:
             user = User(email=DEMO_EMAIL, name=DEMO_NAME, hashed_password=await hash_password(settings.demo_user_password))
             session.add(user)
             await session.flush()
-            session.add(UserSettings(user_id=user.id, time_zone=DEMO_TIME_ZONE, selected_roadmap_id="android"))
+            # Phase 7: the demo learner has the daily reminder ON (09:00 Karachi),
+            # so GET /me/reminders and the worker have something to show.
+            demo_settings = UserSettings(
+                user_id=user.id, time_zone=DEMO_TIME_ZONE, selected_roadmap_id="android", reminder_enabled=True
+            )
+            session.add(demo_settings)
+            await session.flush()
+            await sync_reminder_schedules(session, demo_settings, clock.utc_now())
             await session.commit()
             goals = GoalService(session, user)  # before the learning state's ROLLBACK expires `user`
             await seed_learning_state(session, user)

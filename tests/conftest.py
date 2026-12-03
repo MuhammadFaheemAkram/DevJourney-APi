@@ -18,10 +18,17 @@ Clients:
   other_client    omar@example.com
   query_counter   counts SQL statements
   published       publishes the real content/ files as release 1
+
+Phase 7 (background work, no Redis and no Firebase in the tests):
+  recorded_jobs   (autouse) what the API queued; run_all() runs it against the test database
+  push_sender     (autouse) a fake FCM: records messages, can play dead tokens / FCM down
+  exports go to a temporary folder, never var/exports
 """
 
 import asyncio
+import tempfile
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -30,7 +37,14 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.core.config import PROJECT_ROOT, settings
 
+# Before the app is imported: never the developer's Redis database, Firebase or export folder.
+settings.redis_url = "redis://localhost:6379/13"
+settings.push_provider = "log"
+settings.export_dir = Path(tempfile.mkdtemp(prefix="devjourney-test-exports-"))
+
 import app.core.clock as clock_module  # noqa: E402
+import app.core.push as push_module  # noqa: E402
+import app.core.queue as queue_module  # noqa: E402
 from app.core.database import create_db_engine, get_db  # noqa: E402
 from app.core.security import hash_password  # noqa: E402
 from app.domain.content import Content, load_content  # noqa: E402
@@ -110,12 +124,120 @@ async def clean_tables():
     async with test_engine.begin() as connection:
         await connection.execute(
             text(
-                "TRUNCATE search_documents, search_terms, topic_reviews, topic_prerequisites, audit_log, content_reviews, draft_entities, draft_workspace, goal_period_counts, goals, learning_events, topic_progress, topic_bookmarks, resource_bookmarks, notes, "
+                "TRUNCATE reminder_schedules, data_exports, search_documents, search_terms, topic_reviews, topic_prerequisites, audit_log, content_reviews, draft_entities, draft_workspace, goal_period_counts, goals, learning_events, topic_progress, topic_bookmarks, resource_bookmarks, notes, "
                 "challenge_attempts, users, user_settings, refresh_tokens, devices, rate_limit_counters, "
                 "catalog_releases, challenges, resources, topics, sections, roadmaps CASCADE"
             )
         )
     forget_snapshots()
+
+
+class RecordedJobs:
+    """
+    Phase 7: what the API (and the jobs) queued during a test, instead of
+    sending it to Redis. A test runs them when it wants (run_all), so it can
+    look at the world BEFORE and AFTER the background work, deterministically.
+    """
+
+    def __init__(self):
+        self.jobs: list[tuple[str, tuple, str | None]] = []
+        self.job_ids: set[str] = set()
+
+    async def enqueue(self, function: str, *args, job_id: str, defer_seconds: float = 0) -> bool:
+        await self.enqueue_job(function, *args, _job_id=job_id)
+        return True
+
+    async def enqueue_job(self, function: str, *args, _job_id: str | None = None, _defer_by=None):
+        """The arq-style method the jobs use. Like arq: a job id already queued is ignored."""
+        if _job_id is not None:
+            if _job_id in self.job_ids:
+                return None
+            self.job_ids.add(_job_id)
+        self.jobs.append((function, args, _job_id))
+        return object()
+
+    def names(self) -> list[str]:
+        names = []
+        for function, _, _ in self.jobs:
+            names.append(function)
+        return names
+
+    def forget(self) -> None:
+        """Drop everything queued (as if Redis had lost it)."""
+        self.jobs = []
+        self.job_ids = set()
+
+    async def run_all(self, push=None) -> list[str]:
+        """Run every queued job (and any they queue) against the TEST database, oldest first."""
+        from app.jobs import account_jobs, export_jobs, reminder_jobs
+
+        ctx = {"sessions": TestSessionLocal, "redis": self, "push": push}
+        results = []
+        while self.jobs:
+            function, args, job_id = self.jobs.pop(0)
+            for module in (reminder_jobs, export_jobs, account_jobs):
+                if hasattr(module, function):
+                    results.append(await getattr(module, function)(ctx, *args))
+                    break
+            else:
+                raise AssertionError(f"unknown job {function}")
+        return results
+
+    def context(self, push=None) -> dict:
+        """The ctx a cron job gets (for calling one directly)."""
+        return {"sessions": TestSessionLocal, "redis": self, "push": push}
+
+
+@pytest.fixture(autouse=True)
+def recorded_jobs(monkeypatch) -> RecordedJobs:
+    recorder = RecordedJobs()
+    monkeypatch.setattr(queue_module, "enqueue", recorder.enqueue)
+    return recorder
+
+
+class FakePushSender:
+    """
+    Phase 7: stands in for FCM. Records every message; `dead_tokens` answer
+    UNREGISTERED, and `temporarily_down = True` makes every send a retryable failure.
+    """
+
+    def __init__(self):
+        self.sent: list = []
+        self.dead_tokens: set[str] = set()
+        self.temporarily_down = False
+        self.calls = 0
+
+    async def send(self, messages):
+        from app.core.push import PushResult
+
+        self.calls = self.calls + 1
+        results = []
+        for message in messages:
+            if message.token in self.dead_tokens:
+                results.append(PushResult(token=message.token, ok=False, dead_token=True, error="UnregisteredError"))
+            elif self.temporarily_down:
+                results.append(PushResult(token=message.token, ok=False, retry=True, error="UnavailableError"))
+            else:
+                self.sent.append(message)
+                results.append(PushResult(token=message.token, ok=True))
+        return results
+
+    def titles(self) -> list[str]:
+        titles = []
+        for message in self.sent:
+            titles.append(message.title)
+        return titles
+
+
+@pytest.fixture(autouse=True)
+def push_sender(monkeypatch) -> FakePushSender:
+    """Every push in a test goes here (the API's test push and the jobs alike)."""
+    import app.services.push_delivery as delivery_module
+
+    sender = FakePushSender()
+    monkeypatch.setattr(push_module, "_sender", sender)
+    monkeypatch.setattr(delivery_module, "RETRY_DELAY_SECONDS", 0)
+    return sender
 
 
 async def override_get_db():

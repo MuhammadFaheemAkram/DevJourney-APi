@@ -27,6 +27,9 @@ class SettingsResponse(CamelModel):
     reminder_enabled: bool
     reminder_time: ClockTime = Field(examples=["09:00"])
     selected_roadmap_id: str | None
+    # Phase 7 (GET /me/reminders shows when each one fires next).
+    streak_reminder_enabled: bool
+    weekly_digest_enabled: bool
 
 
 class SettingsUpdate(CamelModel):
@@ -34,8 +37,9 @@ class SettingsUpdate(CamelModel):
     Send only what changed, e.g. {"reminderEnabled": true, "reminderTime": "20:30"}.
 
     NULL MEANS DIFFERENT THINGS PER FIELD
-      - timeZone, reminderEnabled, reminderTime always have a value: null is
-        refused (422), so a bug in an app can't erase them;
+      - timeZone, reminderEnabled, reminderTime, streakReminderEnabled and
+        weeklyDigestEnabled always have a value: null is refused (422), so a
+        bug in an app can't erase them;
       - selectedRoadmapId CAN be null: {"selectedRoadmapId": null} = "no
         roadmap selected". To tell "sent as null" from "not sent", the
         service looks at which fields were SENT (model_fields_set).
@@ -47,8 +51,10 @@ class SettingsUpdate(CamelModel):
     reminder_enabled: bool | None = None
     reminder_time: HH_MM | None = Field(default=None, examples=["20:30"])
     selected_roadmap_id: str | None = Field(default=None, max_length=60, examples=["android"])
+    streak_reminder_enabled: bool | None = None
+    weekly_digest_enabled: bool | None = None
 
-    @field_validator("time_zone", "reminder_enabled", "reminder_time")
+    @field_validator("time_zone", "reminder_enabled", "reminder_time", "streak_reminder_enabled", "weekly_digest_enabled")
     @classmethod
     def not_null_when_sent(cls, value):
         # Runs only for fields that were sent. Sent as null -> refuse.

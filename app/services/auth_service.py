@@ -39,18 +39,26 @@ from app.core.security import (
 from app.models import RefreshToken, User, UserSettings
 from app.repositories import DeviceRepository, RefreshTokenRepository, UserRepository
 from app.schemas import TokenResponse, UserRegister
+from app.services.reminder_service import sync_reminder_schedules
 
 # The SAME message for "no such email" and "wrong password".
 INVALID_LOGIN_MESSAGE = "Incorrect email or password."
 INVALID_REFRESH_MESSAGE = "Your session has ended. Please log in again."
 EMAIL_TAKEN_MESSAGE = "An account with this email already exists."
 DISABLED_MESSAGE = "This account is disabled."
+DELETED_MESSAGE = "This account has been deleted."
 
 logger = logging.getLogger(__name__)
 
 
 def refuse_disabled(user: User) -> None:
-    """A disabled account gets no tokens and no answers (403)."""
+    """
+    A disabled account gets no tokens and no answers (403).
+    Phase 7: an account being deleted is already GONE for its owner (401,
+    like an unknown session): the app logs out and forgets its local data.
+    """
+    if user.is_being_deleted:
+        raise UnauthorizedError(DELETED_MESSAGE)
     if not user.is_active:
         raise ForbiddenError(DISABLED_MESSAGE)
 
@@ -83,7 +91,11 @@ class AuthService:
 
         # The settings row is born WITH the user, in the same transaction:
         # every other part of the API may assume it exists.
-        self.db.add(UserSettings(user_id=user.id))
+        settings_row = UserSettings(user_id=user.id)
+        self.db.add(settings_row)
+        await self.db.flush()  # the column defaults (time zone, switches) are now filled in
+        # Phase 7: the streak alert and weekly summary are on by default.
+        await sync_reminder_schedules(self.db, settings_row, clock.utc_now())
         await self.db.commit()
         return user
 

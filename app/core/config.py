@@ -70,6 +70,36 @@ class Settings(BaseSettings):
     # and usually gets a tiny 304. See app/core/http_cache.py.
     catalog_max_age_seconds: int = Field(default=300, ge=0)
 
+    # --- Phase 7: the worker, reminders, push, exports ------------------------
+    # Redis: arq's job queue lives here (nothing else yet). Database 4 is
+    # DevJourney's (Momentum uses 0/14/15, ConnectHub 2/12); the tests use 13.
+    redis_url: str = "redis://localhost:6379/4"
+    worker_max_jobs: int = Field(default=10, ge=1)  # jobs ONE worker process runs at the same time
+    worker_shutdown_wait_seconds: int = Field(default=20, ge=1)
+
+    # "log": every push goes to the server log (development, no Firebase project).
+    # "fcm": Firebase Cloud Messaging with the service-account key below.
+    push_provider: str = Field(default="log", pattern="^(log|fcm)$")
+    # The Firebase service-account JSON (a SECRET: keep it outside git, e.g. secrets/).
+    firebase_credentials_file: str | None = None
+
+    # A reminder that couldn't go out on time (worker down, Redis down) is
+    # DROPPED after this long: "Time to learn!" at 15:00 for a 09:00 reminder
+    # is noise, not help.
+    reminder_max_lateness_minutes: int = Field(default=30, ge=1)
+    # The least time between two NUDGES (daily reminder, streak alert) to one person.
+    reminder_quiet_gap_minutes: int = Field(default=120, ge=0)
+    # Devices not seen for this long are forgotten (their tokens are almost certainly dead).
+    device_stale_days: int = Field(default=60, ge=1)
+    # POST /me/reminders/test: a "send me a test notification" button. Per user.
+    test_push_limit_per_user_per_minute: int = Field(default=3, ge=1)
+
+    # Data exports ("download my data"): ZIP files written here (git-ignored).
+    export_dir: Path = PROJECT_ROOT / "var" / "exports"
+    export_link_minutes: int = Field(default=15, ge=1)  # a download link works this long
+    export_keep_hours: int = Field(default=24, ge=1)  # then the file is deleted
+    exports_per_day: int = Field(default=3, ge=1)  # per user, rolling 24 hours
+
     # Logging: LOG_JSON=true for servers (one JSON object per line).
     log_level: str = "INFO"
     log_json: bool = False
