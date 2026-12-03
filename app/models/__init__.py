@@ -4,22 +4,24 @@ Base.metadata, which Alembic and the tests need.
 """
 
 from app.models.base import Base
-from app.models.catalog import CatalogRelease, Challenge, Resource, Roadmap, Section, Topic
+from app.models.catalog import CatalogRelease, Challenge, Resource, Roadmap, Section, Topic, TopicPrerequisite
 from app.models.cms import AuditLogEntry, ContentReview, DraftEntity, DraftWorkspace
 from app.models.device import Device
 from app.models.enums import (
     AuditAction,
-    DraftKind,
-    ReviewStatus,
-    UserRole,
     ChallengeStatus,
     Difficulty,
+    DraftKind,
     GoalMode,
     GoalPeriod,
     LearningEventKind,
     Platform,
     ResourceType,
+    ReviewResult,
+    ReviewStatus,
     RoadmapCategory,
+    TopicState,
+    UserRole,
 )
 from app.models.goal import Goal, GoalPeriodCount
 from app.models.learning import (
@@ -29,6 +31,7 @@ from app.models.learning import (
     ResourceBookmark,
     TopicBookmark,
     TopicProgress,
+    TopicReview,
 )
 from app.models.rate_limit import RateLimitCounter
 from app.models.refresh_token import RefreshToken
@@ -38,19 +41,17 @@ from app.models.user_settings import UserSettings
 __all__ = [
     "AuditAction",
     "AuditLogEntry",
-    "ContentReview",
-    "DraftEntity",
-    "DraftKind",
-    "DraftWorkspace",
-    "ReviewStatus",
-    "UserRole",
     "Base",
     "CatalogRelease",
     "Challenge",
     "ChallengeAttempt",
     "ChallengeStatus",
+    "ContentReview",
     "Device",
     "Difficulty",
+    "DraftEntity",
+    "DraftKind",
+    "DraftWorkspace",
     "Goal",
     "GoalMode",
     "GoalPeriod",
@@ -64,12 +65,18 @@ __all__ = [
     "Resource",
     "ResourceBookmark",
     "ResourceType",
+    "ReviewResult",
+    "ReviewStatus",
     "Roadmap",
     "RoadmapCategory",
     "Section",
     "Topic",
     "TopicBookmark",
+    "TopicPrerequisite",
     "TopicProgress",
+    "TopicReview",
+    "TopicState",
     "User",
+    "UserRole",
     "UserSettings",
 ]

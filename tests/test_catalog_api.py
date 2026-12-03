@@ -7,7 +7,7 @@ from app.domain.content import Content
 from tests.conftest import API, publish, real_content
 from tests.test_catalog_import import roadmap_dict
 
-ETAG_1 = '"catalog-r1-f1"'
+ETAG_1 = '"catalog-r1-f2"'
 
 
 def topic_ids(roadmap: dict) -> list[str]:
@@ -46,7 +46,15 @@ async def test_the_whole_catalog(client, published):
 
     # camelCase, objectives included (Topic Detail works offline), no personal fields.
     first_topic = body["roadmaps"][0]["sections"][0]["topics"][0]
-    assert set(first_topic) == {"id", "title", "description", "difficulty", "estimatedMinutes", "objectives"}
+    assert set(first_topic) == {
+        "id",
+        "title",
+        "description",
+        "difficulty",
+        "estimatedMinutes",
+        "objectives",
+        "prerequisiteIds",  # Phase 5
+    }
     assert first_topic["id"] == "android-kotlin-null-safety"
     assert "isCompleted" not in response.text
     assert "isBookmarked" not in response.text
@@ -85,7 +93,7 @@ async def test_an_old_etag_gets_the_new_release(client, published):
 
     response = await client.get(f"{API}/catalog", headers={"If-None-Match": ETAG_1})
     assert response.status_code == 200
-    assert response.headers["etag"] == '"catalog-r2-f1"'
+    assert response.headers["etag"] == '"catalog-r2-f2"'
     assert response.json()["release"] == 2
     titles = []
     for roadmap in response.json()["roadmaps"]:
@@ -102,12 +110,13 @@ async def test_same_release_same_bytes(client, published):
 
 async def test_one_query_once_the_snapshot_is_built(client, published, query_counter):
     """
-    The first request builds the release's snapshot (release + 5 tables);
-    after that, every catalog request costs ONE query: "what is the newest release?".
+    The first request builds the release's snapshot (release + 5 tables +
+    the prerequisite edges, Phase 5); after that, every catalog request
+    costs ONE query: "what is the newest release?".
     """
     query_counter.count = 0
     await client.get(f"{API}/catalog")
-    assert query_counter.count == 6
+    assert query_counter.count == 7
 
     for path in ("/catalog", "/roadmaps", "/roadmaps/ios", "/topics/ios-swiftui-state", "/resources", "/challenges"):
         query_counter.count = 0

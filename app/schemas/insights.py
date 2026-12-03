@@ -123,7 +123,10 @@ class DashboardResponse(CamelModel):
     completed_topic_count: int
     total_topic_count: int
     active_roadmap: ActiveRoadmap | None
-    recommended_topic: RecommendedTopic | None
+    recommended_topic: RecommendedTopic | None = Field(
+        description="Phase 5: the first topic of the active roadmap's path you can start now (every prerequisite done)."
+    )
+    reviews_due: int = Field(description="Phase 5: spaced reviews due today (GET /me/reviews/due).")
     recent_notes: list[NoteResponse]
     open_challenges: list[OpenChallenge]
     goals: GoalsSummary
@@ -150,6 +153,7 @@ class DayResponse(CamelModel):
     date: date
     topics_completed: int
     challenges_completed: int
+    topics_reviewed: int = Field(description="Spaced reviews that day (Phase 5). They count as learning, not minutes.")
     minutes: int
 
 
@@ -157,7 +161,8 @@ class AnalyticsTotals(CamelModel):
     topics_completed: int = Field(description="Distinct topics: one topic completed on two days counts once.")
     challenges_completed: int
     minutes: int
-    learning_days: int
+    learning_days: int = Field(description="Days with a completion or a spaced review.")
+    topics_reviewed: int = Field(description="Spaced reviews in the range (each review counts).")
 
 
 class AnalyticsResponse(CamelModel):

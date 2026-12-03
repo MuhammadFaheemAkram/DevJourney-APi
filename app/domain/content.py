@@ -31,7 +31,9 @@ WHAT IS CHECKED (errors name the file, so an editor can fix them)
   - texts: not blank, sensible lengths; 1-6 objectives, no duplicates;
   - links: https:// only (http would be blocked by Android's cleartext
     policy and iOS's ATS anyway);
-  - references: a challenge's `topic` must exist.
+  - references: a challenge's `topic` must exist;
+  - prerequisites (Phase 5): each one an existing topic, not the topic
+    itself, and no cycles (app/domain/graph.py).
 
 THE CONTENT HASH
 The importer publishes a new release only when the content CHANGED. It
@@ -46,9 +48,10 @@ from pathlib import Path
 from typing import Annotated
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator, model_validator
 from pydantic.alias_generators import to_camel
 
+from app.domain.graph import find_cycle
 from app.models.enums import Difficulty, ResourceType, RoadmapCategory
 
 # A slug: lower-case letters and digits, words joined by single hyphens.
@@ -107,6 +110,22 @@ class TopicFields(ContentModel):
     estimated_minutes: int = Field(ge=5, le=600)
     description: Description
     objectives: list[Objective] = Field(min_length=1, max_length=6)
+    # Phase 5: topics to learn first, in any roadmap ("Vector indexing" needs
+    # the Backend roadmap's "Indexing"). Optional: most first topics have none.
+    prerequisites: list[Slug] = Field(default_factory=list, max_length=8)
+
+    @field_validator("prerequisites")
+    @classmethod
+    def no_duplicate_prerequisites(cls, value: list[str]) -> list[str]:
+        if len(set(value)) != len(value):
+            raise ValueError("lists a prerequisite twice")
+        return value
+
+    @model_validator(mode="after")
+    def not_its_own_prerequisite(self):
+        if self.id in self.prerequisites:
+            raise ValueError(f"topic {self.id!r} can't be its own prerequisite")
+        return self
 
     @field_validator("objectives")
     @classmethod
@@ -257,7 +276,7 @@ def load_content(directory: Path) -> Content:
 
 
 def cross_check(content: Content) -> list[str]:
-    """The rules that span files: unique ids per kind, and challenge -> topic references."""
+    """The rules that span files: unique ids per kind, references, and an acyclic prerequisite graph."""
     problems: list[str] = []
     seen: dict[str, dict[str, str]] = {
         "roadmap": {},
@@ -286,5 +305,20 @@ def cross_check(content: Content) -> list[str]:
         remember("challenge", challenge.id, "challenges.yaml")
         if challenge.topic is not None and challenge.topic not in seen["topic"]:
             problems.append(f"challenge {challenge.id!r} points at unknown topic {challenge.topic!r}")
+
+    prerequisites: dict[str, list[str]] = {}
+    for roadmap in content.roadmaps:
+        for section in roadmap.sections:
+            for topic in section.topics:
+                known = []
+                for prerequisite_id in topic.prerequisites:
+                    if prerequisite_id in seen["topic"]:
+                        known.append(prerequisite_id)
+                    else:
+                        problems.append(f"topic {topic.id!r} needs unknown topic {prerequisite_id!r}")
+                prerequisites[topic.id] = known
+    cycle = find_cycle(prerequisites)
+    if cycle is not None:
+        problems.append("prerequisites form a cycle (each needs the next): " + " -> ".join(cycle))
 
     return problems

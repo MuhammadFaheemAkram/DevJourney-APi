@@ -5,7 +5,7 @@ Summaries of your learning (under /api/v1, login required):
     GET /me/analytics?range=WEEK      WEEK | MONTH | LAST_7_DAYS | LAST_30_DAYS
 
 Days are YOUR calendar days (your time zone from /settings), and a streak
-day is a day you completed at least one topic or challenge.
+day is a day you completed a topic or challenge, or did a spaced review.
 """
 
 from typing import Annotated

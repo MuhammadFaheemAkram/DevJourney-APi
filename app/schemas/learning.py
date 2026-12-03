@@ -18,7 +18,7 @@ from typing import Annotated
 
 from pydantic import AwareDatetime, ConfigDict, Field, StringConstraints, field_validator
 
-from app.models.enums import ChallengeStatus
+from app.models.enums import ChallengeStatus, TopicState
 from app.models.learning import NOTE_TITLE_LENGTH
 from app.schemas.catalog import RoadmapSummary, TopicResponse
 from app.schemas.common import CamelModel, UtcDateTime
@@ -173,6 +173,10 @@ class MyTopic(TopicResponse):
     is_completed: bool
     completed_at: UtcDateTime | None
     is_bookmarked: bool
+    # Phase 5: the learning graph, for me. A SOFT lock: the app shows a lock
+    # and "Finish X first", but you can still open (and complete) the topic.
+    state: TopicState = Field(description="DONE, READY (every prerequisite done) or LOCKED.")
+    locked_by: list[str] = Field(description="LOCKED only: ids of the prerequisites still to do.")
 
 
 class MySection(CamelModel):

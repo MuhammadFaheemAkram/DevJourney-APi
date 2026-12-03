@@ -33,6 +33,7 @@ sections:
         difficulty: BEGINNER
         estimatedMinutes: 25
         description: "Understand value vs reference semantics and when to reach for each."
+        prerequisites: [ios-swift-optionals]
         objectives:
           - "Explain value and reference semantics"
           - "Prefer structs for data models"
@@ -43,6 +44,7 @@ sections:
         difficulty: INTERMEDIATE
         estimatedMinutes: 45
         description: "Write flexible, reusable code with protocol-oriented programming and generics."
+        prerequisites: [ios-swift-value-types]
         objectives:
           - "Define protocols with associated types"
           - "Write generic functions and types"
@@ -56,6 +58,7 @@ sections:
         difficulty: BEGINNER
         estimatedMinutes: 40
         description: "Compose declarative UIs and understand how modifiers build up a view."
+        prerequisites: [ios-swift-value-types]
         objectives:
           - "Compose views from small pieces"
           - "Understand modifier order"
@@ -73,6 +76,7 @@ sections:
         difficulty: INTERMEDIATE
         estimatedMinutes: 50
         description: "Drive UI from state with @State, @Binding and the Observation framework."
+        prerequisites: [ios-swiftui-views]
         objectives:
           - "Own local state with @State"
           - "Share state with @Binding"
@@ -83,6 +87,7 @@ sections:
         difficulty: INTERMEDIATE
         estimatedMinutes: 45
         description: "Build type-safe navigation with NavigationStack and value-based destinations."
+        prerequisites: [ios-swiftui-state]
         objectives:
           - "Navigate with NavigationStack and a path"
           - "Use value-based navigationDestination"
@@ -96,6 +101,7 @@ sections:
         difficulty: INTERMEDIATE
         estimatedMinutes: 50
         description: "Write structured asynchronous code that reads top-to-bottom."
+        prerequisites: [ios-swift-protocols]
         objectives:
           - "Call and write async functions"
           - "Handle errors with try await"
@@ -113,6 +119,7 @@ sections:
         difficulty: ADVANCED
         estimatedMinutes: 60
         description: "Protect mutable state from data races with actors and @MainActor."
+        prerequisites: [ios-concurrency-async]
         objectives:
           - "Protect shared state with actors"
           - "Use @MainActor for UI state"
@@ -123,6 +130,7 @@ sections:
         difficulty: ADVANCED
         estimatedMinutes: 55
         description: "Run and coordinate concurrent work with tasks and task groups."
+        prerequisites: [ios-concurrency-async]
         objectives:
           - "Run child tasks in a task group"
           - "Cancel tasks cooperatively"
@@ -146,6 +154,7 @@ sections:
         difficulty: INTERMEDIATE
         estimatedMinutes: 40
         description: "Transform streams and build debounced search with operators."
+        prerequisites: [ios-combine-publishers]
         objectives:
           - "Transform values with map and filter"
           - "Debounce text input"
@@ -159,6 +168,7 @@ sections:
         difficulty: INTERMEDIATE
         estimatedMinutes: 45
         description: "Persist objects with SwiftData's @Model macro and a ModelContainer."
+        prerequisites: [ios-swiftui-state]
         objectives:
           - "Define models with @Model"
           - "Configure a ModelContainer"
@@ -176,6 +186,7 @@ sections:
         difficulty: INTERMEDIATE
         estimatedMinutes: 40
         description: "Fetch and filter data with FetchDescriptor and #Predicate."
+        prerequisites: [ios-swiftdata-models]
         objectives:
           - "Fetch with FetchDescriptor"
           - "Filter with #Predicate"
@@ -206,6 +217,7 @@ sections:
         difficulty: INTERMEDIATE
         estimatedMinutes: 40
         description: "Isolate units under test with protocol-based fakes and dependency injection."
+        prerequisites: [ios-testing-basics, ios-swift-protocols]
         objectives:
           - "Hide dependencies behind protocols"
           - "Write fakes that record calls"
@@ -229,6 +241,7 @@ sections:
         difficulty: INTERMEDIATE
         estimatedMinutes: 45
         description: "Ship builds to testers and submit to the App Store."
+        prerequisites: [ios-dist-signing]
         objectives:
           - "Upload a build to App Store Connect"
           - "Invite TestFlight testers"

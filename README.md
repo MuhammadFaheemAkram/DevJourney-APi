@@ -7,10 +7,10 @@ The backend for the **DevJourney** learning-hub apps:
 It is the 6th backend in the series (after SpendWise, Evently, Momentum and ConnectHub). Like the last three, it is **async**: FastAPI, SQLAlchemy `AsyncSession`, asyncpg, PostgreSQL and Alembic. It runs on port **8008**.
 
 - Plan and phases: [docs/ROADMAP.md](docs/ROADMAP.md)
-- What each phase built: [Phase 1](docs/PHASE_1_SUMMARY.md), [Phase 2](docs/PHASE_2_SUMMARY.md), [Phase 3](docs/PHASE_3_SUMMARY.md), [Phase 4](docs/PHASE_4_SUMMARY.md)
+- What each phase built: [Phase 1](docs/PHASE_1_SUMMARY.md), [Phase 2](docs/PHASE_2_SUMMARY.md), [Phase 3](docs/PHASE_3_SUMMARY.md), [Phase 4](docs/PHASE_4_SUMMARY.md), [Phase 5](docs/PHASE_5_SUMMARY.md)
 - Every concept so far, in one place: [docs/LEARNING_NOTES.md](docs/LEARNING_NOTES.md)
 
-**Status:** Phases 1–4 of 8 are done: foundation, accounts, the published catalog; each learner's progress, bookmarks, notes and challenge attempts; goals, streaks, the dashboard and analytics; the CMS (drafts, review, publish, audit) and catalog deltas. See the roadmap for what comes next.
+**Status:** Phases 1–5 of 8 are done: foundation, accounts, the published catalog; each learner's progress, bookmarks, notes and challenge attempts; goals, streaks, the dashboard and analytics; the CMS (drafts, review, publish, audit) and catalog deltas; the learning graph (prerequisites across roadmaps, locked/ready topics, "what next?") and spaced review. See the roadmap for what comes next.
 
 ---
 
@@ -216,7 +216,7 @@ Paths sit under `/api/v1` (except the health checks). Errors use one shape: `{"c
 | GET / PATCH | `/settings` | ✓ | Time zone, reminder on/off + time (`"HH:MM"`), selected roadmap |
 | GET | `/catalog` | – | The whole published catalog (cached, see above) |
 | GET | `/roadmaps`, `/roadmaps/{id}` | – | Roadmap cards with computed counts and hours; one roadmap with sections and topics |
-| GET | `/topics/{id}` | – | One topic: objectives, resources, challenges, previous/next topic |
+| GET | `/topics/{id}` | – | One topic: objectives, resources, challenges, prerequisites, what it unlocks, previous/next in path order |
 | GET | `/catalog/changes?since=N` | – | Only what changed after release N (upserts + removals); 409 `CATALOG_RESYNC` |
 | GET | `/resources?type=&topicId=` | – | Resources, filtered |
 | GET | `/challenges?difficulty=&topicId=` | – | Challenges, filtered |
@@ -225,7 +225,11 @@ Paths sit under `/api/v1` (except the health checks). Errors use one shape: `{"c
 | POST | `/me/progress/batch` | ✓ | Up to 100 changes, all or nothing ("Mark section complete") |
 | GET | `/me/progress` | ✓ | My completed topics and challenge attempts |
 | PUT | `/me/challenges/{id}` | ✓ | `{status, solutionNotes, occurredAt}` (reopening allowed) |
-| GET | `/me/roadmaps`, `/me/roadmaps/{id}` | ✓ | The catalog with my completion % and `isCompleted` / `isBookmarked` |
+| GET | `/me/roadmaps`, `/me/roadmaps/{id}` | ✓ | The catalog with my completion % and `isCompleted` / `isBookmarked` / `state` / `lockedBy` |
+| GET | `/me/roadmaps/{id}/path` | ✓ | The roadmap in path order (every topic after its prerequisites): DONE / READY / LOCKED + why |
+| GET | `/me/next?limit=` | ✓ | What to learn next: READY topics, ranked, each with its reasons; + reviews due |
+| GET | `/me/reviews/due` | ✓ | Completed topics due for a spaced review (1, 3, 7, 21 days), most overdue first |
+| POST | `/me/reviews/{topicId}` | ✓ | `{result: REMEMBERED \| FORGOT, occurredAt}` → the next review date (or graduated) |
 | PUT / DELETE | `/me/bookmarks/topics/{id}`, `/me/bookmarks/resources/{id}` | ✓ | Add / remove (idempotent) |
 | GET | `/me/bookmarks` | ✓ | My bookmarks, newest first |
 | GET / PUT / DELETE | `/me/notes/{id}` | ✓ | Notes with the app's UUID; last write wins by `updatedAt`; soft delete |
@@ -233,7 +237,7 @@ Paths sit under `/api/v1` (except the health checks). Errors use one shape: `{"c
 | GET | `/me/goals` | ✓ | My goals with the **current** period's count (a new day/week/month starts at 0 by itself) |
 | PUT / DELETE | `/me/goals/{id}` | ✓ | Create/update (last write wins) / soft delete |
 | PUT | `/me/goals/{id}/progress` | ✓ | MANUAL goals: `{count, occurredAt}` |
-| GET | `/me/dashboard` | ✓ | Streak, today, active roadmap + next topic, recent notes, open challenges, goals |
+| GET | `/me/dashboard` | ✓ | Streak, today, active roadmap + next READY topic, reviews due, recent notes, open challenges, goals |
 | GET | `/me/analytics?range=` | ✓ | `WEEK`, `MONTH`, `LAST_7_DAYS`, `LAST_30_DAYS`: every day + totals |
 | GET | `/admin/draft`, `/admin/draft/diff` | editor | The draft: revision, problems, what would change |
 | GET / PUT / DELETE | `/admin/draft/{kind}/{id}` | editor | Edit one roadmap / section / topic / resource / challenge (`If-Match`, `If-None-Match: *`) |
@@ -257,7 +261,7 @@ app/
   core/                    config, async database, security (JWT, argon2), errors,
                            request-id middleware, rate limits, clock, http_cache (ETag/304)
   domain/                  pure rules, no database: content.py (the content files), content_diff.py,
-                           client_time.py, periods.py
+                           client_time.py, periods.py, graph.py (cycles, path order, locked/ready)
   models/                  SQLAlchemy tables: accounts, catalog + releases, personal learning state
   schemas/                 Pydantic request/response shapes (camelCase on the wire)
   repositories/            small query helpers for users, tokens, devices
@@ -265,12 +269,13 @@ app/
                            catalog_import (publish), catalog_service (read + snapshot),
                            progress, bookmarks, notes, learner views (/me/roadmaps),
                            goals, activity (streaks, per-day counts), insights (dashboard, analytics),
-                           draft_service + review_service + audit (the CMS)
+                           draft_service + review_service + audit (the CMS),
+                           recommendation (path, /me/next), spaced_review
   api/                     routes + dependencies (DbSession, CurrentUser, services)
 content/                   the catalog, as YAML (see "The catalog")
 scripts/                   import_content.py, seed_demo_data.py, set_role.py
 alembic/                   migrations
-tests/                     169 tests against a real PostgreSQL test database
+tests/                     204 tests against a real PostgreSQL test database (+ Hypothesis property tests)
 docs/                      roadmap, phase summaries, learning notes
 ```
 
@@ -312,6 +317,11 @@ The layers are the same as ConnectHub's: **route → service → repository/SQL 
 - **Goals can count automatically** (topics, challenges, minutes) from the history, next to manual goals.
 - **Streaks from the history** with gaps-and-islands SQL and today's grace; un-completing a topic never erases a learning day.
 - **One "active roadmap" rule for both apps:** the selected roadmap, else the one you're furthest along in, else the first unfinished one.
+- **Prerequisites are a graph across roadmaps** (Phase 5), stored as an edge table. Cycles are refused three times: by the content check, by the CMS on save, and by a recursive CTE at publish.
+- **The path is a stable topological sort:** every topic after its prerequisites, otherwise exactly the editors' order. It's computed once per release, in the snapshot.
+- **LOCKED is advice, not a wall:** a locked topic can still be completed (you may know it already, and an offline write must never bounce). Locked/ready is computed per request, never stored.
+- **Recommendations are points + reasons**, so the apps can say *why* ("Next in Android", "Unlocks 3 topics").
+- **Spaced review on a fixed ladder** (1, 3, 7, 21 days, then graduated), on the learner's calendar. A review keeps the streak but isn't a completion.
 
 ---
 
@@ -332,3 +342,8 @@ The layers are the same as ConnectHub's: **route → service → repository/SQL 
 13. Delete a topic's resource in the draft, then the topic, submit, approve as the admin and publish. Call `/catalog/changes?since=<previous release>`. What's in `removals`? Does the demo learner's streak change?
 14. Insert a new topic at position 0 of a section and publish. How many topics does the delta contain, and why? (See "Future Improvements" in the Phase 4 summary.)
 15. Approve a review, then edit any draft entity, then publish. Which error do you get, and what would go wrong without it?
+16. In the CMS, make `ai-prompt-basics` need `ai-langchain`. Read the error's cycle. Then try to delete `ai-agents-tools`.
+17. In `app/domain/graph.py`, replace the heap in `topological_order` with a plain list (`pop(0)`). Which Hypothesis test fails, and what's the smallest graph it prints?
+18. As the demo learner, call `/me/next`, complete the first item, and call it again. Which reasons changed, and why?
+19. Complete a topic, then review it with REMEMBERED on its due day four times (move the test clock). What is `dueOn` after each step? What happens on a fifth review?
+20. Run `CYCLE_SQL` from `app/services/catalog_import.py` in `psql` after inserting a looping edge inside a transaction. Look at the `path` column, then `ROLLBACK`.

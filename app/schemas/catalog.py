@@ -30,6 +30,17 @@ class TopicResponse(CamelModel):
     difficulty: Difficulty
     estimated_minutes: int
     objectives: list[str]
+    prerequisite_ids: list[str] = Field(
+        description="Phase 5: topics to learn first (any roadmap). With your progress they make a topic LOCKED or READY."
+    )
+
+
+class TopicRef(CamelModel):
+    """A link to another topic, enough to show it ("Learn Coroutines first") and open it."""
+
+    id: str
+    title: str
+    roadmap_id: str
 
 
 class SectionResponse(CamelModel):
@@ -92,8 +103,11 @@ class TopicDetail(CamelModel):
     objectives: list[str]
     resources: list[ResourceResponse]
     challenges: list[ChallengeResponse]
+    prerequisites: list[TopicRef] = Field(description="Learn these first (Phase 5).")
+    unlocks: list[TopicRef] = Field(description="Topics that list this one as a prerequisite.")
     # NEW (a practical addition): "Next topic" / "Previous topic" buttons
     # without the app re-deriving the roadmap's order. null at either end.
+    # Phase 5: in PATH order (every topic after its prerequisites).
     previous_topic_id: str | None
     next_topic_id: str | None
 
@@ -141,7 +155,8 @@ class TopicRow(CamelModel):
     difficulty: Difficulty
     estimated_minutes: int
     objectives: list[str]
-    sort_order: int = Field(description="Position in the whole roadmap (path order), not within the section.")
+    prerequisite_ids: list[str]
+    sort_order: int = Field(description="Position in the whole roadmap (file order), not within the section.")
 
 
 class ResourceRow(ResourceResponse):

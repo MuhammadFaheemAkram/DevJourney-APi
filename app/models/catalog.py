@@ -169,6 +169,38 @@ class Topic(ReleaseTrackedMixin, Base):
     sort_order: Mapped[int] = mapped_column(Integer)
 
 
+class TopicPrerequisite(Base):
+    """
+    Phase 5: THE LEARNING GRAPH. One row = "learn `prerequisite_id` before
+    `topic_id`". Prerequisites may cross roadmaps ("Vector indexing" needs
+    the Backend roadmap's "Indexing").
+
+        topic_id         the topic that needs something first
+        prerequisite_id  the topic to learn first
+        position         its place in the topic's list (display order)
+
+    A DIRECTED ACYCLIC GRAPH (DAG): no topic may (even indirectly) require
+    itself. "A needs B, B needs C, C needs A" would lock all three forever.
+    The content check refuses cycles (Kahn's algorithm, app/domain/graph.py)
+    and the publish checks again in SQL (a recursive CTE,
+    app/services/catalog_import.py).
+
+    Why a table and not a list column on topics? Foreign keys: the database
+    guarantees every edge points at real topics. And SQL can walk the graph
+    (WITH RECURSIVE) when it needs to.
+    """
+
+    __tablename__ = "topic_prerequisites"
+    __table_args__ = (
+        CheckConstraint("topic_id <> prerequisite_id", name="not_self"),
+        Index("ix_topic_prerequisites_prerequisite_id", "prerequisite_id"),
+    )
+
+    topic_id: Mapped[str] = mapped_column(ForeignKey("topics.id"), primary_key=True)
+    prerequisite_id: Mapped[str] = mapped_column(ForeignKey("topics.id"), primary_key=True)
+    position: Mapped[int] = mapped_column(Integer)
+
+
 class Resource(ReleaseTrackedMixin, Base):
     __tablename__ = "resources"
     __table_args__ = (Index("ix_resources_topic_id", "topic_id"),)

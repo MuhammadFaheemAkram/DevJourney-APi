@@ -46,7 +46,9 @@ from app.services import (
     MeService,
     NoteService,
     ProgressService,
+    RecommendationService,
     SettingsService,
+    SpacedReviewService,
 )
 from app.services.auth_service import refuse_disabled
 
@@ -169,6 +171,14 @@ async def get_insights_service(db: DbSession, user: CurrentUser) -> InsightsServ
     return InsightsService(db, user)
 
 
+async def get_recommendation_service(db: DbSession, user: CurrentUser) -> RecommendationService:
+    return RecommendationService(db, user)
+
+
+async def get_spaced_review_service(db: DbSession, user: CurrentUser) -> SpacedReviewService:
+    return SpacedReviewService(db, user)
+
+
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 MeServiceDep = Annotated[MeService, Depends(get_me_service)]
 SettingsServiceDep = Annotated[SettingsService, Depends(get_settings_service)]
@@ -180,6 +190,8 @@ NoteServiceDep = Annotated[NoteService, Depends(get_note_service)]
 LearnerViewServiceDep = Annotated[LearnerViewService, Depends(get_learner_view_service)]
 GoalServiceDep = Annotated[GoalService, Depends(get_goal_service)]
 InsightsServiceDep = Annotated[InsightsService, Depends(get_insights_service)]
+RecommendationServiceDep = Annotated[RecommendationService, Depends(get_recommendation_service)]
+SpacedReviewServiceDep = Annotated[SpacedReviewService, Depends(get_spaced_review_service)]
 
 
 # Phase 4: the CMS. The role check IS the dependency: a learner never even

@@ -13,13 +13,15 @@ WHICH ROADMAP IS "ACTIVE"? (one rule for both apps)
   2. else the roadmap you're furthest along in, but not finished (iOS's rule);
   3. else the first roadmap you haven't finished;
   4. else none: you finished everything.
-The RECOMMENDED topic is the first topic of that roadmap, in path order,
-that you haven't completed. (Phase 5 makes it prerequisite-aware.)
+The RECOMMENDED topic (Phase 5) is the first topic of that roadmap's PATH
+that you can start now: every prerequisite done, in any roadmap. Never a
+locked one (learner_view_service.first_ready_in_path). The full ranked
+list is GET /me/next (recommendation_service.py).
 
 COST: a fixed number of queries, none per topic, goal or day. Measured:
-11 for the dashboard (login check, newest release, settings, my topic
-state, streak, today's completions, notes, challenge attempts, goals,
-manual goal counts, goal completions), 10 for analytics. The catalog
+12 for the dashboard (login check, newest release, settings, my topic
+state, streak, today's completions, due reviews, notes, challenge
+attempts, goals, manual goal counts, goal completions), 10 for analytics. The catalog
 itself comes from memory.
 """
 
@@ -41,14 +43,20 @@ from app.schemas.insights import (
     DashboardResponse,
     DayResponse,
     OpenChallenge,
-    RecommendedTopic,
     StreakResponse,
 )
 from app.schemas.learning import NoteResponse
 from app.services.activity import Streak, daily_activity, distinct_totals, learning_streak
 from app.services.catalog_service import CatalogService, CatalogSnapshot
 from app.services.goal_service import GoalService
-from app.services.learner_view_service import count_done, my_topic_state, percent_down
+from app.services.learner_view_service import (
+    count_done,
+    first_ready_in_path,
+    my_topic_state,
+    percent_down,
+    recommended_topic,
+)
+from app.services.spaced_review_service import count_due_reviews
 
 RECENT_NOTES = 3
 OPEN_CHALLENGES = 3
@@ -120,9 +128,7 @@ class InsightsService:
 
         completed, _bookmarked = await my_topic_state(self.db, self.user_id)
         streak = await learning_streak(self.db, self.user_id, today)
-        topics_today, _challenges, _minutes, _days = await distinct_totals(
-            self.db, self.user_id, today, today + timedelta(days=1)
-        )
+        totals_today = await distinct_totals(self.db, self.user_id, today, today + timedelta(days=1))
 
         completed_in_catalog = 0
         for topic_id in completed:
@@ -141,16 +147,19 @@ class InsightsService:
                 topic_count=roadmap.topic_count,
                 completion_percent=percent_down(done, roadmap.topic_count),
             )
-            recommended = self._first_unfinished_topic(roadmap, completed)
+            first = first_ready_in_path(snapshot, roadmap.id, completed)  # Phase 5: never a locked topic
+            if first is not None:
+                recommended = recommended_topic(first)
 
         return DashboardResponse(
             today=today,
             streak=streak_response(streak),
-            topics_completed_today=topics_today,
+            topics_completed_today=totals_today.topics_completed,
             completed_topic_count=completed_in_catalog,
             total_topic_count=len(snapshot.topics_by_id),
             active_roadmap=active,
             recommended_topic=recommended,
+            reviews_due=await count_due_reviews(self.db, self.user_id, today),
             recent_notes=await self._recent_notes(),
             open_challenges=await self._open_challenges(snapshot),
             goals=await self.goals.summary(today),
@@ -169,10 +178,11 @@ class InsightsService:
                     date=day.day,
                     topics_completed=day.topics_completed,
                     challenges_completed=day.challenges_completed,
+                    topics_reviewed=day.topics_reviewed,
                     minutes=day.minutes,
                 )
             )
-        topics, challenges, minutes, learning_days = await distinct_totals(self.db, self.user_id, start, end)
+        totals = await distinct_totals(self.db, self.user_id, start, end)
 
         completed, _bookmarked = await my_topic_state(self.db, self.user_id)
         completed_in_catalog = 0
@@ -188,7 +198,11 @@ class InsightsService:
             today=today,
             days=days,
             totals=AnalyticsTotals(
-                topics_completed=topics, challenges_completed=challenges, minutes=minutes, learning_days=learning_days
+                topics_completed=totals.topics_completed,
+                challenges_completed=totals.challenges_completed,
+                minutes=totals.minutes,
+                learning_days=totals.learning_days,
+                topics_reviewed=totals.reviews,
             ),
             streak=streak_response(await learning_streak(self.db, self.user_id, today)),
             completed_topic_count=completed_in_catalog,
@@ -198,21 +212,6 @@ class InsightsService:
         )
 
     # ------------------------------------------------------------ helpers
-
-    @staticmethod
-    def _first_unfinished_topic(roadmap: RoadmapDetail, completed: dict) -> RecommendedTopic | None:
-        for section in roadmap.sections:
-            for topic in section.topics:
-                if topic.id not in completed:
-                    return RecommendedTopic(
-                        id=topic.id,
-                        title=topic.title,
-                        roadmap_id=roadmap.id,
-                        section_title=section.title,
-                        difficulty=topic.difficulty,
-                        estimated_minutes=topic.estimated_minutes,
-                    )
-        return None
 
     async def _recent_notes(self) -> list[NoteResponse]:
         rows = await self.db.scalars(

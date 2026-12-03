@@ -11,8 +11,14 @@ erased Tuesday from the streak), and the reason the history table exists.
 Within one window a topic counts ONCE (completing Room on Tuesday and again
 on Thursday is one topic this week, but two learning days).
 
-    learning days     days with at least one TOPIC_COMPLETED or CHALLENGE_COMPLETED
+    learning days     days with at least one TOPIC_COMPLETED, CHALLENGE_COMPLETED
+                      or (Phase 5) TOPIC_REVIEWED
     streak            consecutive learning days ending today (or yesterday)
+
+A SPACED REVIEW IS LEARNING, NOT A COMPLETION (Phase 5): a day with only a
+review keeps the streak and counts as a learning day, but it adds no
+"topics completed", no minutes and nothing to goals. Reviewing Room again
+is practice, not a new topic.
 
 These are plain async functions over a session; GoalService and
 InsightsService share them.
@@ -28,6 +34,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import LearningEvent, LearningEventKind, Topic
 
 COMPLETION_KINDS = (LearningEventKind.TOPIC_COMPLETED, LearningEventKind.CHALLENGE_COMPLETED)
+LEARNING_KINDS = COMPLETION_KINDS + (LearningEventKind.TOPIC_REVIEWED,)  # what makes a learning day
 
 
 @dataclass
@@ -63,7 +70,7 @@ STREAK_SQL = text(
         SELECT DISTINCT local_date
         FROM learning_events
         WHERE user_id = :user_id
-          AND kind IN ('TOPIC_COMPLETED', 'CHALLENGE_COMPLETED')
+          AND kind IN ('TOPIC_COMPLETED', 'CHALLENGE_COMPLETED', 'TOPIC_REVIEWED')
           AND local_date <= :today
     ),
     islands AS (
@@ -100,7 +107,7 @@ async def learning_streak(db: AsyncSession, user_id: uuid.UUID, today: date) -> 
 
 @dataclass
 class Completion:
-    """One thing completed on one day (already distinct per day)."""
+    """One thing completed (or reviewed) on one day (already distinct per day)."""
 
     day: date
     kind: LearningEventKind
@@ -108,8 +115,17 @@ class Completion:
     minutes: int  # the topic's estimate; 0 for challenges
 
 
-async def completions_between(db: AsyncSession, user_id: uuid.UUID, start: date, end: date) -> list[Completion]:
-    """Distinct (day, kind, target) completions with start <= day < end, oldest first."""
+async def completions_between(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    start: date,
+    end: date,
+    kinds: tuple[LearningEventKind, ...] = COMPLETION_KINDS,
+) -> list[Completion]:
+    """
+    Distinct (day, kind, target) events with start <= day < end, oldest first.
+    Completions only by default (goals); pass LEARNING_KINDS to add reviews.
+    """
     target = func.coalesce(LearningEvent.topic_id, LearningEvent.challenge_id)
     rows = await db.execute(
         select(
@@ -122,7 +138,7 @@ async def completions_between(db: AsyncSession, user_id: uuid.UUID, start: date,
         .outerjoin(Topic, Topic.id == LearningEvent.topic_id)
         .where(
             LearningEvent.user_id == user_id,
-            LearningEvent.kind.in_(COMPLETION_KINDS),
+            LearningEvent.kind.in_(kinds),
             LearningEvent.local_date >= start,
             LearningEvent.local_date < end,
         )
@@ -139,6 +155,7 @@ class DayActivity:
     day: date
     topics_completed: int
     challenges_completed: int
+    topics_reviewed: int  # Phase 5: spaced reviews (no minutes: they're quick)
     minutes: int
 
 
@@ -159,7 +176,7 @@ async def daily_activity(db: AsyncSession, user_id: uuid.UUID, start: date, end:
         .outerjoin(Topic, Topic.id == LearningEvent.topic_id)
         .where(
             LearningEvent.user_id == user_id,
-            LearningEvent.kind.in_(COMPLETION_KINDS),
+            LearningEvent.kind.in_(LEARNING_KINDS),
             LearningEvent.local_date >= start,
             LearningEvent.local_date < end,
         )
@@ -172,12 +189,16 @@ async def daily_activity(db: AsyncSession, user_id: uuid.UUID, start: date, end:
         ).label("day")
     ).subquery()
     is_topic = per_day.c.kind == LearningEventKind.TOPIC_COMPLETED
+    is_challenge = per_day.c.kind == LearningEventKind.CHALLENGE_COMPLETED
+    is_review = per_day.c.kind == LearningEventKind.TOPIC_REVIEWED
     rows = await db.execute(
         select(
             days.c.day,
             func.count(case((is_topic, 1))).label("topics"),
-            func.count(case((~is_topic, 1))).label("challenges"),
-            func.coalesce(func.sum(per_day.c.minutes), 0).label("minutes"),
+            func.count(case((is_challenge, 1))).label("challenges"),
+            func.count(case((is_review, 1))).label("reviews"),
+            # minutes: completed topics only (a review isn't the topic again)
+            func.coalesce(func.sum(case((is_topic, per_day.c.minutes), else_=0)), 0).label("minutes"),
         )
         .select_from(days)
         .outerjoin(per_day, per_day.c.day == days.c.day)
@@ -185,21 +206,47 @@ async def daily_activity(db: AsyncSession, user_id: uuid.UUID, start: date, end:
         .order_by(days.c.day)
     )
     results = []
-    for day, topics, challenges, minutes in rows:
-        results.append(DayActivity(day=day, topics_completed=topics, challenges_completed=challenges, minutes=minutes))
+    for day, topics, challenges, reviews, minutes in rows:
+        results.append(
+            DayActivity(
+                day=day,
+                topics_completed=topics,
+                challenges_completed=challenges,
+                topics_reviewed=reviews,
+                minutes=minutes,
+            )
+        )
     return results
 
 
-async def distinct_totals(db: AsyncSession, user_id: uuid.UUID, start: date, end: date) -> tuple[int, int, int, int]:
-    """(topics, challenges, minutes, learning days) in [start, end), each topic counted once."""
-    completions = await completions_between(db, user_id, start, end)
+@dataclass
+class Totals:
+    topics_completed: int  # distinct topics: one topic completed on two days counts once
+    challenges_completed: int
+    minutes: int
+    learning_days: int  # completions OR reviews
+    reviews: int  # review events (two reviews of one topic on two days = 2)
+
+
+async def distinct_totals(db: AsyncSession, user_id: uuid.UUID, start: date, end: date) -> Totals:
+    """Everything learned in [start, end), each completed topic counted once."""
+    events = await completions_between(db, user_id, start, end, kinds=LEARNING_KINDS)
     topics: dict[str, int] = {}
     challenges = set()
     days = set()
-    for completion in completions:
-        days.add(completion.day)
-        if completion.kind == LearningEventKind.TOPIC_COMPLETED:
-            topics[completion.target_id] = completion.minutes
+    reviews = 0
+    for event in events:
+        days.add(event.day)
+        if event.kind == LearningEventKind.TOPIC_COMPLETED:
+            topics[event.target_id] = event.minutes
+        elif event.kind == LearningEventKind.CHALLENGE_COMPLETED:
+            challenges.add(event.target_id)
         else:
-            challenges.add(completion.target_id)
-    return len(topics), len(challenges), sum(topics.values()), len(days)
+            reviews = reviews + 1
+    return Totals(
+        topics_completed=len(topics),
+        challenges_completed=len(challenges),
+        minutes=sum(topics.values()),
+        learning_days=len(days),
+        reviews=reviews,
+    )

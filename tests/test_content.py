@@ -211,3 +211,51 @@ def test_the_hash_ignores_formatting_but_not_text(tmp_path):
 
     assert original.content_hash() == reformatted.content_hash()
     assert original.content_hash() != retyped.content_hash()
+
+
+# ------------------------------------------------- prerequisites (Phase 5)
+
+
+def topic_block(topic_id: str, prerequisites: str) -> str:
+    return f"""
+      - id: {topic_id}
+        title: Topic {topic_id}
+        difficulty: BEGINNER
+        estimatedMinutes: 30
+        description: "Another topic of the demo roadmap."
+        prerequisites: {prerequisites}
+        objectives: ["Learn {topic_id}"]
+"""
+
+
+def with_topics(*blocks: str) -> str:
+    return ROADMAP + "".join(blocks)
+
+
+def test_prerequisites_load_in_file_order(tmp_path):
+    roadmap = with_topics(topic_block("demo-two", "[demo-one]"), topic_block("demo-three", "[demo-two, demo-one]"))
+    content = load_content(write_content(tmp_path, {"01-demo.yaml": roadmap}))
+    topics = content.roadmaps[0].sections[0].topics
+    assert topics[2].prerequisites == ["demo-two", "demo-one"]
+    assert topics[0].prerequisites == []  # left out = none
+
+
+def test_unknown_and_self_prerequisites_are_caught(tmp_path):
+    unknown = with_topics(topic_block("demo-two", "[demo-nine]"))
+    assert problems_for(write_content(tmp_path / "unknown", {"01-demo.yaml": unknown})) == [
+        "topic 'demo-two' needs unknown topic 'demo-nine'"
+    ]
+    itself = with_topics(topic_block("demo-two", "[demo-two]"))
+    assert "its own prerequisite" in "\n".join(problems_for(write_content(tmp_path / "self", {"01-demo.yaml": itself})))
+    twice = with_topics(topic_block("demo-two", "[demo-one, demo-one]"))
+    assert len(problems_for(write_content(tmp_path / "twice", {"01-demo.yaml": twice}))) == 1
+
+
+def test_a_prerequisite_cycle_is_caught_and_shown(tmp_path):
+    """demo-one needs demo-three, which needs demo-two, which needs demo-one."""
+    roadmap = with_topics(topic_block("demo-two", "[demo-one]"), topic_block("demo-three", "[demo-two]"))
+    roadmap = roadmap.replace(
+        'objectives: ["Learn the first thing"]', 'prerequisites: [demo-three]\n        objectives: ["Learn the first thing"]'
+    )
+    problems = problems_for(write_content(tmp_path, {"01-demo.yaml": roadmap}))
+    assert problems == ["prerequisites form a cycle (each needs the next): demo-one -> demo-three -> demo-two -> demo-one"]

@@ -25,6 +25,7 @@ sections:
         difficulty: INTERMEDIATE
         estimatedMinutes: 40
         description: "Improve reliability with examples and step-by-step reasoning."
+        prerequisites: [ai-prompt-basics]
         objectives:
           - "Add worked examples"
           - "Ask for step-by-step reasoning"
@@ -35,6 +36,7 @@ sections:
         difficulty: INTERMEDIATE
         estimatedMinutes: 40
         description: "Measure prompt changes with test sets instead of gut feeling."
+        prerequisites: [ai-prompt-fewshot]
         objectives:
           - "Design evaluations"
           - "Build a small test set"
@@ -48,6 +50,7 @@ sections:
         difficulty: INTERMEDIATE
         estimatedMinutes: 45
         description: "Split documents and embed them for semantic retrieval."
+        prerequisites: [ai-prompt-basics]
         objectives:
           - "Chunk documents"
           - "Create embeddings"
@@ -65,6 +68,7 @@ sections:
         difficulty: ADVANCED
         estimatedMinutes: 55
         description: "Assemble retrieve-then-generate pipelines that ground answers in sources."
+        prerequisites: [ai-rag-chunking, ai-vector-search]
         objectives:
           - "Retrieve context"
           - "Ground answers in sources"
@@ -85,6 +89,7 @@ sections:
         difficulty: INTERMEDIATE
         estimatedMinutes: 40
         description: "Query nearest neighbours with cosine and dot-product similarity, plus metadata filters."
+        prerequisites: [be-python-syntax]
         objectives:
           - "Store vectors"
           - "Query nearest neighbours"
@@ -102,6 +107,7 @@ sections:
         difficulty: ADVANCED
         estimatedMinutes: 50
         description: "Trade off recall and speed with HNSW and IVF indexes."
+        prerequisites: [ai-vector-search, be-pg-indexing]
         objectives:
           - "Compare HNSW and IVF"
           - "Tune recall against speed"
@@ -115,6 +121,7 @@ sections:
         difficulty: INTERMEDIATE
         estimatedMinutes: 45
         description: "Chains, tools, retrievers and the orchestration concepts behind them."
+        prerequisites: [ai-rag-pipeline]
         objectives:
           - "Compose chains"
           - "Use retrievers"
@@ -128,6 +135,7 @@ sections:
         difficulty: INTERMEDIATE
         estimatedMinutes: 45
         description: "Let models call tools and functions to take actions."
+        prerequisites: [ai-prompt-fewshot]
         objectives:
           - "Define tools with schemas"
           - "Handle tool results"
@@ -138,6 +146,7 @@ sections:
         difficulty: ADVANCED
         estimatedMinutes: 50
         description: "MCP servers, tools, resources and integration boundaries."
+        prerequisites: [ai-agents-tools]
         objectives:
           - "Expose tools"
           - "Read resources"
@@ -155,6 +164,7 @@ sections:
         difficulty: ADVANCED
         estimatedMinutes: 55
         description: "Give agents state, memory, multi-step planning and operational guardrails."
+        prerequisites: [ai-agents-tools, ai-vector-search]
         objectives:
           - "Model agent loops"
           - "Add memory between steps"

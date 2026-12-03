@@ -39,6 +39,7 @@ sections:
         difficulty: BEGINNER
         estimatedMinutes: 35
         description: "Model data with data classes and enums, and closed sets of states with sealed interfaces."
+        prerequisites: [android-kotlin-null-safety]
         objectives:
           - "Model data with data classes"
           - "Represent screen states with sealed interfaces"
@@ -49,6 +50,7 @@ sections:
         difficulty: BEGINNER
         estimatedMinutes: 40
         description: "Transform lists and maps with map, filter, groupBy and fold, and pass behaviour as lambdas."
+        prerequisites: [android-kotlin-classes]
         objectives:
           - "Transform collections with map and filter"
           - "Summarize data with groupBy and fold"
@@ -62,6 +64,7 @@ sections:
         difficulty: BEGINNER
         estimatedMinutes: 40
         description: "Build declarative UI from small composable functions, layouts and modifier chains."
+        prerequisites: [android-kotlin-classes]
         objectives:
           - "Write composable functions"
           - "Lay out screens with Column, Row and Box"
@@ -79,6 +82,7 @@ sections:
         difficulty: INTERMEDIATE
         estimatedMinutes: 50
         description: "Drive UI from state, hoist it to the right owner, and keep composables stateless and reusable."
+        prerequisites: [android-compose-basics]
         objectives:
           - "Build stateless composables"
           - "Hoist state and pass events upward"
@@ -89,6 +93,7 @@ sections:
         difficulty: BEGINNER
         estimatedMinutes: 35
         description: "Use Material 3 components, color schemes, typography and dynamic color."
+        prerequisites: [android-compose-basics]
         objectives:
           - "Use Material 3 components"
           - "Define a theme with light and dark color schemes"
@@ -102,6 +107,7 @@ sections:
         difficulty: INTERMEDIATE
         estimatedMinutes: 50
         description: "Structured concurrency, dispatchers, scopes, jobs and cancellation."
+        prerequisites: [android-kotlin-collections]
         objectives:
           - "Launch work in the right coroutine scope"
           - "Handle cancellation"
@@ -119,6 +125,7 @@ sections:
         difficulty: INTERMEDIATE
         estimatedMinutes: 45
         description: "Cold streams, operators, collection and lifecycle-aware observation."
+        prerequisites: [android-coroutines]
         objectives:
           - "Expose streams with Flow"
           - "Transform emissions with operators"
@@ -129,6 +136,7 @@ sections:
         difficulty: INTERMEDIATE
         estimatedMinutes: 45
         description: "Immutable UI state, state reducers, one-time effects and sharing state between screens."
+        prerequisites: [android-flow, android-compose-state]
         objectives:
           - "Expose immutable UI state"
           - "Model loading, content and error states"
@@ -142,6 +150,7 @@ sections:
         difficulty: INTERMEDIATE
         estimatedMinutes: 50
         description: "Entities, DAOs, migrations, transactions and observable offline-first data."
+        prerequisites: [android-coroutines]
         objectives:
           - "Model entities"
           - "Write DAO queries"
@@ -159,6 +168,7 @@ sections:
         difficulty: BEGINNER
         estimatedMinutes: 25
         description: "Store small settings asynchronously and observe them as a Flow."
+        prerequisites: [android-flow]
         objectives:
           - "Read and write preferences"
           - "Expose settings as a Flow"
@@ -179,6 +189,7 @@ sections:
         difficulty: INTERMEDIATE
         estimatedMinutes: 40
         description: "Navigation graphs, destinations, arguments and app-level navigation ownership."
+        prerequisites: [android-compose-state]
         objectives:
           - "Create navigation graphs"
           - "Navigate single-top with arguments"
@@ -189,6 +200,7 @@ sections:
         difficulty: INTERMEDIATE
         estimatedMinutes: 45
         description: "Modules, scopes, bindings and Android entry points."
+        prerequisites: [android-kotlin-classes]
         objectives:
           - "Bind interfaces to implementations"
           - "Provide database dependencies"
@@ -206,6 +218,7 @@ sections:
         difficulty: INTERMEDIATE
         estimatedMinutes: 40
         description: "Schedule deferrable, guaranteed work with constraints, retries and unique work names."
+        prerequisites: [android-coroutines]
         objectives:
           - "Schedule one-off and periodic work"
           - "Add constraints and backoff"
@@ -219,6 +232,7 @@ sections:
         difficulty: BEGINNER
         estimatedMinutes: 40
         description: "Test business logic in isolation with hand-written fake repositories."
+        prerequisites: [android-kotlin-classes]
         objectives:
           - "Test use cases and ViewModels"
           - "Write fake repositories"
@@ -229,6 +243,7 @@ sections:
         difficulty: INTERMEDIATE
         estimatedMinutes: 40
         description: "Control virtual time with runTest and assert Flow emissions."
+        prerequisites: [android-flow, android-testing-unit]
         objectives:
           - "Use runTest and test dispatchers"
           - "Assert Flow emissions"
@@ -239,6 +254,7 @@ sections:
         difficulty: ADVANCED
         estimatedMinutes: 50
         description: "Find nodes, perform actions and verify Compose behaviour with semantics."
+        prerequisites: [android-compose-state, android-testing-unit]
         objectives:
           - "Find nodes by semantics"
           - "Perform clicks and text input"
@@ -262,6 +278,7 @@ sections:
         difficulty: INTERMEDIATE
         estimatedMinutes: 40
         description: "Ship builds to internal, closed and open testing, then roll out to production."
+        prerequisites: [android-dist-signing]
         objectives:
           - "Use internal and closed testing tracks"
           - "Run a staged rollout"

@@ -10,3 +10,9 @@ pytest-asyncio==1.5.0
 
 # Finds unused imports and undefined names:  python -m pyflakes app tests scripts
 pyflakes==4.1.0
+
+# PROPERTY-BASED TESTS (Phase 5): instead of a few hand-picked examples,
+# Hypothesis generates hundreds of random graphs and checks a RULE for each
+# ("every topic comes after its prerequisites"), then shrinks a failure to
+# the smallest graph that breaks it. tests/test_graph.py.
+hypothesis==6.170.27

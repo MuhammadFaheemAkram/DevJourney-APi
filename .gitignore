@@ -17,3 +17,6 @@ __pycache__/
 
 # Runtime files (exports, ...)
 var/
+
+# Hypothesis example database (tests/test_graph.py)
+.hypothesis/

@@ -394,7 +394,7 @@ async def test_catalog_changes_for_an_up_to_date_app(client, published):
     assert (body["fromRelease"], body["release"]) == (1, 1)
     assert body["upserts"]["topics"] == []
     etag = response.headers["etag"]
-    assert etag == '"catalog-changes-1-r1-f1"'
+    assert etag == '"catalog-changes-1-r1-f2"'
     again = await client.get(f"{API}/catalog/changes", params={"since": 1}, headers={"If-None-Match": etag})
     assert again.status_code == 304
 

@@ -53,7 +53,7 @@ from fastapi import Request, Response
 from app.core.config import settings
 
 # Bump when the JSON shape of the catalog responses changes (see above).
-CATALOG_FORMAT = 1
+CATALOG_FORMAT = 2  # 2: Phase 5 added prerequisiteIds / prerequisites / unlocks
 
 
 def catalog_etag(release: int) -> str:

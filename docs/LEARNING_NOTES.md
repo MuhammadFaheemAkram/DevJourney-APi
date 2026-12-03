@@ -262,3 +262,57 @@ EditorUser = Annotated[User, Depends(require_role(UserRole.EDITOR))]
 ### Positional order ripples
 - `sort_order` = position in the whole roadmap → inserting one topic re-numbers every later one, and each is a real change in the delta.
 - Fixes: gaps (10, 20, 30) or fractional keys ("a", "am", "b"): an insert touches one row.
+
+## Phase 5: The Learning Graph and Spaced Review
+
+### A graph in tables
+- Edges in their own table: `topic_prerequisites(topic_id, prerequisite_id)`, composite PK (no duplicate edge), `CHECK (topic_id <> prerequisite_id)`.
+- One index per direction: the PK starts with `topic_id` ("what does X need?"); a second index on `prerequisite_id` ("what does X unlock?").
+- Load all edges once per release into two dicts (`prerequisites`, `dependents`): every graph question after that is Python, no SQL.
+
+### Kahn's algorithm
+- In-degree = prerequisites still waiting. Queue the zeros; take one, append it, decrement its dependents; repeat.
+- Everything came out → valid order. Something left → a cycle (or stuck behind one).
+- To SHOW the cycle: from a stuck node, keep following a stuck prerequisite until a node repeats.
+- Heap instead of queue (keyed by file position) → a **stable** topological sort: the valid order closest to the editors' order.
+- Android: Gradle builds modules exactly like this; a dependency cycle is a build error.
+
+### The same rule in three places
+- Content check (CI / `--check`), CMS save (instant 422 with the loop), recursive CTE at publish (catches anything that bypassed both).
+```sql
+WITH RECURSIVE walk(start_id, topic_id) AS (...)
+CYCLE topic_id SET is_cycle USING path
+SELECT ... WHERE is_cycle LIMIT 1
+```
+- `CYCLE … SET … USING path` (PostgreSQL 14+): stops the recursion on a repeat and hands you the path.
+
+### Derived state
+- DONE / READY / LOCKED = f(graph, my completions). Compute it per request; never store it (nothing to update on publish or completion).
+- `lockedBy` = DIRECT prerequisites not done. The chain explains itself one level at a time.
+- Soft locks: advice, not refusal (offline writes must never bounce; people learn elsewhere too).
+
+### Explainable ranking
+- Integer points per rule + a `reasons` list. Ties → path order, via a STABLE `sorted()`.
+- Easy to test ("Null Safety scores 70"), easy to change, easy for the app to explain.
+
+### Spaced repetition
+- Ladder by `step`: 1 → 3 → 7 → 21 days → graduated (`due_on NULL`); FORGOT → step 0.
+- Days on the learner's calendar (`occurredAt` in their zone), like streaks and goals.
+- Idempotent: `occurredAt <= last_reviewed_at` → replay, return the current state. Build the response BEFORE `rollback()` (it expires ORM objects; reading them after → MissingGreenlet).
+- A review is learning (streak, learning days) but not a completion (no minutes, no goals).
+- Partial index for "what's due?": `(user_id, due_on) WHERE due_on IS NOT NULL` skips graduated rows.
+
+### Property-based tests (Hypothesis)
+- State a rule, let Hypothesis generate inputs: `@given(random_dag())`. Failures shrink to the smallest example.
+- Build valid inputs by construction (edges only from later to earlier topics = always a DAG).
+- Brute force as the oracle on small inputs (all 720 orders of 6 topics).
+- Check the test can fail: break the code on purpose (heap → list) and watch it go red.
+
+### Migrations
+- `ALTER TYPE … ADD VALUE` inside `op.get_context().autocommit_block()`, FIRST in `upgrade()`: the block commits whatever ran before it, so a later failure leaves half a migration behind.
+- Backfill with the learner's calendar: `(completed_at AT TIME ZONE zone)::date + 1`.
+- Renaming a constraint with a naming convention: pass `op.f("ck_…")` or the convention is applied twice.
+
+### Format versions
+- A response SHAPE change needs a new cache key even if the data release didn't change: `CATALOG_FORMAT` in the ETag (`-f2`).
+- The same trap with stored hashes: a hash computed in an old format never matches again. Compare by recomputing both sides now (the bug the live check found).

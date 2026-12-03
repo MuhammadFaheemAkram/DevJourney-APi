@@ -18,7 +18,8 @@ ONE WRITE, STEP BY STEP (set_topic)
                                      change nothing, return the current state
          occurredAt >  changed_at -> apply it
     5. if the state really CHANGED (not completed -> completed, or back),
-       append a learning event (the history)
+       append a learning event (the history); Phase 5: completing schedules
+       the first SPACED REVIEW, uncompleting removes it (spaced_review_service.py)
     6. COMMIT
 
 WHY "INSERT, ELSE LOCK" AND NOT "SELECT, THEN INSERT OR UPDATE"?
@@ -70,6 +71,7 @@ from app.schemas.learning import (
     TopicProgressUpdate,
 )
 from app.services.catalog_service import CatalogService
+from app.services.spaced_review_service import cancel_reviews, schedule_first_review
 
 
 def topic_progress_response(row: TopicProgress) -> TopicProgressResponse:
@@ -138,6 +140,7 @@ class ProgressService:
         if created is not None:
             if completed:
                 self._record(LearningEventKind.TOPIC_COMPLETED, occurred_at, zone, topic_id=topic_id)
+                await self._schedule_review(topic_id, occurred_at, zone)
             return created
 
         row = (
@@ -156,11 +159,17 @@ class ProgressService:
         if completed and not was_completed:
             row.completed_at = occurred_at
             self._record(LearningEventKind.TOPIC_COMPLETED, occurred_at, zone, topic_id=topic_id)
+            await self._schedule_review(topic_id, occurred_at, zone)
         elif not completed and was_completed:
             row.completed_at = None
             self._record(LearningEventKind.TOPIC_UNCOMPLETED, occurred_at, zone, topic_id=topic_id)
+            await cancel_reviews(self.db, self.user_id, topic_id)  # nothing to review any more
         # completed again while completed: keep the FIRST completion time, no event.
         return row
+
+    async def _schedule_review(self, topic_id: str, occurred_at: datetime, zone: ZoneInfo) -> None:
+        """Phase 5: a completed topic comes back for a spaced review tomorrow (spaced_review_service.py)."""
+        await schedule_first_review(self.db, self.user_id, topic_id, occurred_at.astimezone(zone).date())
 
     # --------------------------------------------------------- challenges
 

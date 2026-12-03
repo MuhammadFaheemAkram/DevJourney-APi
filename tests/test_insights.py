@@ -218,6 +218,12 @@ async def test_totals_count_each_topic_once(user_client, published):
     await complete(user_client, "android-room", "2026-12-02T09:00:00Z", completed=False)
     await complete(user_client, "android-room", "2026-12-02T10:00:00Z")
     body = (await user_client.get(f"{API}/me/analytics", params={"range": "WEEK"})).json()
-    assert body["totals"] == {"topicsCompleted": 1, "challengesCompleted": 0, "minutes": 50, "learningDays": 2}
+    assert body["totals"] == {
+        "topicsCompleted": 1,
+        "challengesCompleted": 0,
+        "minutes": 50,
+        "learningDays": 2,
+        "topicsReviewed": 0,
+    }
     assert body["completedTopicCount"] == 1
     assert body["completionPercent"] == 1  # 1 of 67, rounded down

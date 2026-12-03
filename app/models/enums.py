@@ -70,6 +70,9 @@ class LearningEventKind(StrEnum):
     TOPIC_UNCOMPLETED = "TOPIC_UNCOMPLETED"
     CHALLENGE_COMPLETED = "CHALLENGE_COMPLETED"
     CHALLENGE_REOPENED = "CHALLENGE_REOPENED"
+    # Phase 5: a spaced review of a completed topic. Counts as a learning
+    # day (streaks), never as a completion (goals, "topics done").
+    TOPIC_REVIEWED = "TOPIC_REVIEWED"
 
 
 class GoalPeriod(StrEnum):
@@ -97,6 +100,28 @@ class GoalMode(StrEnum):
     TOPICS = "TOPICS"
     CHALLENGES = "CHALLENGES"
     MINUTES = "MINUTES"
+
+
+class TopicState(StrEnum):
+    """
+    Where a topic stands for ONE learner (Phase 5, app/domain/graph.py):
+      DONE    completed
+      READY   not done, and every prerequisite is done: start here
+      LOCKED  at least one prerequisite isn't done yet (`lockedBy` says which)
+    A SOFT lock: completing a locked topic is still allowed (you may have
+    learned the basics somewhere else). It guides, it doesn't block.
+    """
+
+    DONE = "DONE"
+    READY = "READY"
+    LOCKED = "LOCKED"
+
+
+class ReviewResult(StrEnum):
+    """How a spaced review went (Phase 5): REMEMBERED moves to a longer interval, FORGOT starts over."""
+
+    REMEMBERED = "REMEMBERED"
+    FORGOT = "FORGOT"
 
 
 class UserRole(StrEnum):

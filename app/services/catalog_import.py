@@ -11,9 +11,11 @@ the tests. One publish is ONE transaction:
     2. compare the content hash with the newest release: same -> stop, no release
     3. upsert every roadmap, section, topic, resource and challenge,
        stamping the rows that really changed with the new release number
-    4. RETIRE the rows that are no longer in the content (never delete)
-    5. write the release row (number = newest + 1)
-    6. COMMIT
+    4. replace the prerequisite edges (Phase 5), stamp the topics whose
+       prerequisites changed, and check the graph for cycles IN SQL
+    5. RETIRE the rows that are no longer in the content (never delete)
+    6. write the release row (number = newest + 1)
+    7. COMMIT
 
 ATOMIC PUBLISHING (why one transaction matters)
 -----------------------------------------------
@@ -82,8 +84,18 @@ from sqlalchemy import delete, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain.content import Content
-from app.models import CatalogRelease, Challenge, Resource, ResourceBookmark, Roadmap, Section, Topic, TopicBookmark
+from app.domain.content import Content, ContentError
+from app.models import (
+    CatalogRelease,
+    Challenge,
+    Resource,
+    ResourceBookmark,
+    Roadmap,
+    Section,
+    Topic,
+    TopicBookmark,
+    TopicPrerequisite,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -107,6 +119,7 @@ def _rows(content: Content) -> dict[str, list[dict]]:
     topics = []
     resources = []
     challenges = []
+    edges = []  # Phase 5: topic_prerequisites rows
     resource_order = 0
     for roadmap_index, roadmap in enumerate(content.roadmaps):
         roadmaps.append(
@@ -138,6 +151,8 @@ def _rows(content: Content) -> dict[str, list[dict]]:
                     }
                 )
                 topic_index = topic_index + 1
+                for position, prerequisite_id in enumerate(topic.prerequisites):
+                    edges.append({"topic_id": topic.id, "prerequisite_id": prerequisite_id, "position": position})
                 for resource in topic.resources:
                     resources.append(
                         {
@@ -169,6 +184,7 @@ def _rows(content: Content) -> dict[str, list[dict]]:
         "topics": topics,
         "resources": resources,
         "challenges": challenges,
+        "prerequisites": edges,
     }
 
 
@@ -182,15 +198,15 @@ TABLES = (
 )
 
 
-async def _upsert(db: AsyncSession, model, rows: list[dict], release: int) -> int:
+async def _upsert(db: AsyncSession, model, rows: list[dict], release: int) -> set[str]:
     """
     INSERT ... ON CONFLICT (id) DO UPDATE, but only for rows that really
-    changed (or come back from retirement). Returns how many rows were
-    inserted or updated. `excluded` is PostgreSQL's name for "the row I
-    tried to insert".
+    changed (or come back from retirement). Returns the ids that were
+    inserted or updated (RETURNING id: skipped, unchanged rows return
+    nothing). `excluded` is PostgreSQL's name for "the row I tried to insert".
     """
     if not rows:
-        return 0
+        return set()
     values = []
     for row in rows:
         values.append({**row, "changed_in_release": release, "retired_in_release": None})
@@ -206,9 +222,78 @@ async def _upsert(db: AsyncSession, model, rows: list[dict], release: int) -> in
         # IS DISTINCT FROM: like !=, but NULL vs 'x' is "different" (!= would say NULL).
         differences.append(column.is_distinct_from(statement.excluded[column_name]))
 
-    statement = statement.on_conflict_do_update(index_elements=["id"], set_=new_values, where=or_(*differences))
-    result = await db.execute(statement)
-    return result.rowcount  # skipped (unchanged) rows don't count
+    statement = statement.on_conflict_do_update(
+        index_elements=["id"], set_=new_values, where=or_(*differences)
+    ).returning(model.id)
+    return set(await db.scalars(statement))
+
+
+# THE SQL CROSS-CHECK FOR CYCLES
+# The content check already refused cycles (Kahn's algorithm in Python,
+# app/domain/graph.py). This asks the DATABASE the same question about the
+# edges it now holds, a second opinion from an independent implementation.
+#
+# WITH RECURSIVE walks the graph: start with every edge (topic -> its
+# prerequisite), then repeatedly follow the prerequisite's own edges.
+# PostgreSQL's CYCLE clause (PG 14+) remembers the path of each walk and
+# marks the step where a topic appears a second time: that walk went round
+# a cycle. Without CYCLE, the recursion would never end on a cyclic graph.
+CYCLE_SQL = text(
+    """
+    WITH RECURSIVE walk(start_id, topic_id) AS (
+        SELECT topic_id, prerequisite_id FROM topic_prerequisites
+        UNION ALL
+        SELECT walk.start_id, edge.prerequisite_id
+        FROM walk JOIN topic_prerequisites AS edge ON edge.topic_id = walk.topic_id
+    ) CYCLE topic_id SET is_cycle USING path
+    SELECT start_id, path::text FROM walk WHERE is_cycle LIMIT 1
+    """
+)
+
+
+async def sql_cycle(db: AsyncSession) -> str | None:
+    """None, or a description of one cycle found by the recursive CTE."""
+    row = (await db.execute(CYCLE_SQL)).first()
+    if row is None:
+        return None
+    return f"starting at {row.start_id}: {row.path}"
+
+
+async def _sync_prerequisites(db: AsyncSession, edges: list[dict], release: int) -> set[str]:
+    """
+    Make topic_prerequisites match the content, and stamp every topic whose
+    prerequisite LIST changed with the release (so GET /catalog/changes
+    sends it: the list travels on the topic row). Returns those topic ids.
+    """
+    before: dict[str, list[str]] = {}
+    for edge in await db.scalars(select(TopicPrerequisite).order_by(TopicPrerequisite.position)):
+        before.setdefault(edge.topic_id, []).append(edge.prerequisite_id)
+    after: dict[str, list[str]] = {}
+    for edge in edges:  # already in position order
+        after.setdefault(edge["topic_id"], []).append(edge["prerequisite_id"])
+
+    changed = set()
+    for topic_id in set(before) | set(after):
+        if before.get(topic_id, []) != after.get(topic_id, []):
+            changed.add(topic_id)
+
+    # The table is small (one row per edge): replacing it is simpler than
+    # working out each insert and delete, and it's inside the publish transaction.
+    await db.execute(delete(TopicPrerequisite))
+    if edges:
+        await db.execute(insert(TopicPrerequisite).values(edges))
+
+    cycle = await sql_cycle(db)
+    if cycle is not None:  # can't happen after the Python check; if it does, publish nothing
+        raise ContentError([f"the database found a prerequisite cycle {cycle}"])
+
+    if changed:
+        await db.execute(
+            update(Topic)
+            .where(Topic.id.in_(changed), Topic.changed_in_release != release)
+            .values(changed_in_release=release)
+        )
+    return changed
 
 
 async def _retire_missing(db: AsyncSession, model, keep_ids: list[str], release: int) -> int:
@@ -274,9 +359,14 @@ async def publish_content(
     number = 1 if newest is None else newest.number + 1
     rows = _rows(content)
 
-    changed_rows = {}
+    changed_ids = {}
     for name, model in TABLES:  # parents before children, so every foreign key finds its row
-        changed_rows[name] = await _upsert(db, model, rows[name], number)
+        changed_ids[name] = await _upsert(db, model, rows[name], number)
+    # Phase 5: after the topics exist (the edges' foreign keys point at them).
+    changed_ids["topics"] = changed_ids["topics"] | await _sync_prerequisites(db, rows["prerequisites"], number)
+    changed_rows = {}
+    for name, ids in changed_ids.items():
+        changed_rows[name] = len(ids)
 
     retired = {}
     for name, model in reversed(TABLES):  # children first, for symmetry with the old deletes
@@ -350,6 +440,10 @@ async def load_published_content(db: AsyncSession) -> Content | None:
                 "description": row.description,
             }
         )
+    prerequisites_by_topic: dict[str, list[str]] = {}
+    for edge in await db.scalars(select(TopicPrerequisite).order_by(TopicPrerequisite.position)):
+        prerequisites_by_topic.setdefault(edge.topic_id, []).append(edge.prerequisite_id)
+
     topics_by_section: dict[str, list[dict]] = {}
     for row in topic_rows:
         topics_by_section.setdefault(row.section_id, []).append(
@@ -360,6 +454,7 @@ async def load_published_content(db: AsyncSession) -> Content | None:
                 "estimated_minutes": row.estimated_minutes,
                 "description": row.description,
                 "objectives": list(row.objectives),
+                "prerequisites": prerequisites_by_topic.get(row.id, []),
                 "resources": resources_by_topic.get(row.id, []),
             }
         )

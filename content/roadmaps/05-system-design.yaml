@@ -25,6 +25,7 @@ sections:
         difficulty: BEGINNER
         estimatedMinutes: 35
         description: "Scale up vs scale out, and the trade-offs of each."
+        prerequisites: [sd-scale-estimation]
         objectives:
           - "Choose scaling strategies"
           - "Keep services stateless"
@@ -42,6 +43,7 @@ sections:
         difficulty: ADVANCED
         estimatedMinutes: 55
         description: "Split data across nodes to scale writes and storage."
+        prerequisites: [sd-scale-horizontal, be-pg-indexing]
         objectives:
           - "Pick a partition key"
           - "Avoid hot partitions"
@@ -72,6 +74,7 @@ sections:
         difficulty: INTERMEDIATE
         estimatedMinutes: 35
         description: "Choose between LRU, LFU and TTL-based eviction."
+        prerequisites: [sd-cache-strategies]
         objectives:
           - "Compare LRU and LFU"
           - "Define TTLs"
@@ -95,6 +98,7 @@ sections:
         difficulty: ADVANCED
         estimatedMinutes: 50
         description: "At-most-once, at-least-once and exactly-once semantics."
+        prerequisites: [sd-queues-brokers]
         objectives:
           - "Explain the three delivery guarantees"
           - "Make consumers idempotent"
@@ -105,6 +109,7 @@ sections:
         difficulty: INTERMEDIATE
         estimatedMinutes: 40
         description: "Retry with backoff, and park poison messages in a dead-letter queue."
+        prerequisites: [sd-queues-delivery]
         objectives:
           - "Design retries with backoff and jitter"
           - "Use a dead-letter queue"
@@ -118,6 +123,7 @@ sections:
         difficulty: INTERMEDIATE
         estimatedMinutes: 40
         description: "Transport- vs application-layer load balancing and routing."
+        prerequisites: [sd-scale-horizontal]
         objectives:
           - "Route traffic"
           - "Compare L4 and L7 balancing"
@@ -128,6 +134,7 @@ sections:
         difficulty: BEGINNER
         estimatedMinutes: 30
         description: "Detect unhealthy instances, route around them, and plan regional failover."
+        prerequisites: [sd-lb-layers]
         objectives:
           - "Add health checks"
           - "Separate liveness from readiness"

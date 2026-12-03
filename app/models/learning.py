@@ -54,14 +54,17 @@ from sqlalchemy import (
     ForeignKey,
     Identity,
     Index,
+    Integer,
+    SmallInteger,
     String,
     Text,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
-from app.models.enums import ChallengeStatus, LearningEventKind
+from app.models.enums import ChallengeStatus, LearningEventKind, ReviewResult
 
 NOTE_TITLE_LENGTH = 120
 
@@ -118,7 +121,8 @@ class LearningEvent(Base):
     __table_args__ = (
         # A topic event names a topic; a challenge event names a challenge.
         CheckConstraint(
-            "(kind IN ('TOPIC_COMPLETED', 'TOPIC_UNCOMPLETED') AND topic_id IS NOT NULL AND challenge_id IS NULL)"
+            "(kind IN ('TOPIC_COMPLETED', 'TOPIC_UNCOMPLETED', 'TOPIC_REVIEWED')"
+            " AND topic_id IS NOT NULL AND challenge_id IS NULL)"
             " OR (kind IN ('CHALLENGE_COMPLETED', 'CHALLENGE_REOPENED') AND challenge_id IS NOT NULL AND topic_id IS NULL)",
             name="target_matches_kind",
         ),
@@ -230,3 +234,44 @@ class ChallengeAttempt(Base):
     solution_notes: Mapped[str | None] = mapped_column(Text)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class TopicReview(Base):
+    """
+    SPACED REVIEW (Phase 5): a completed topic comes back after 1, 3, 7 and
+    21 days. Remembering it moves it to the next, longer interval; after the
+    21-day review it GRADUATES (no more reviews). Forgetting starts over at 1.
+
+        step              0..3: which interval comes next (REVIEW_INTERVALS_DAYS)
+        due_on            the learner's calendar day it is due; NULL = graduated
+        reviewed_count    how many reviews so far
+        last_reviewed_at  the newest review's time (the client's): a replayed
+                          or older review changes nothing (outbox retries)
+        last_result       REMEMBERED / FORGOT
+
+    Why these intervals? Forgetting is fast at first and slower later (the
+    "forgetting curve"); each successful recall makes the memory last
+    longer, so the gaps grow. 1-3-7-21 is a common, simple ladder (Anki and
+    Leitner boxes use the same idea with more steps).
+
+    Created when a topic is COMPLETED (due tomorrow), removed when it is
+    UNCOMPLETED (there's nothing to review), restarted when it is completed
+    again (app/services/progress_service.py).
+    """
+
+    __tablename__ = "topic_reviews"
+    __table_args__ = (
+        CheckConstraint("step BETWEEN 0 AND 3", name="step_range"),
+        # "What is due for me today?" reads only rows still in the ladder.
+        Index("ix_topic_reviews_user_due", "user_id", "due_on", postgresql_where=text("due_on IS NOT NULL")),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(_user_fk(), primary_key=True)
+    topic_id: Mapped[str] = mapped_column(ForeignKey("topics.id", ondelete="RESTRICT"), primary_key=True)
+    step: Mapped[int] = mapped_column(SmallInteger)
+    due_on: Mapped[date | None] = mapped_column(Date)
+    reviewed_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    last_reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_result: Mapped[ReviewResult | None] = mapped_column(Enum(ReviewResult, name="review_result"))
+    graduated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

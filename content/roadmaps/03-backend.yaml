@@ -33,6 +33,7 @@ sections:
         difficulty: BEGINNER
         estimatedMinutes: 25
         description: "Isolate dependencies with venv and manage packages with pip."
+        prerequisites: [be-python-syntax]
         objectives:
           - "Create and activate a virtual environment"
           - "Pin dependencies in requirements files"
@@ -53,6 +54,7 @@ sections:
         difficulty: INTERMEDIATE
         estimatedMinutes: 50
         description: "Define endpoints and validate request and response bodies with Pydantic."
+        prerequisites: [be-python-syntax]
         objectives:
           - "Create routes"
           - "Validate schemas with Pydantic"
@@ -70,6 +72,7 @@ sections:
         difficulty: INTERMEDIATE
         estimatedMinutes: 40
         description: "Share resources and enforce authentication with FastAPI dependencies."
+        prerequisites: [be-fastapi-routing]
         objectives:
           - "Write dependencies"
           - "Protect routes with an auth dependency"
@@ -80,6 +83,7 @@ sections:
         difficulty: INTERMEDIATE
         estimatedMinutes: 45
         description: "The event loop, async def handlers, and keeping blocking work off the loop."
+        prerequisites: [be-fastapi-routing]
         objectives:
           - "Explain what await does"
           - "Choose between def and async def"
@@ -110,6 +114,7 @@ sections:
         difficulty: ADVANCED
         estimatedMinutes: 55
         description: "Speed up queries with indexes and read EXPLAIN output."
+        prerequisites: [be-pg-schema]
         objectives:
           - "Use indexes"
           - "Read EXPLAIN ANALYZE"
@@ -133,6 +138,7 @@ sections:
         difficulty: ADVANCED
         estimatedMinutes: 50
         description: "Write joins inside transactions, and avoid lost updates with locks and isolation levels."
+        prerequisites: [be-pg-schema]
         objectives:
           - "Write joins"
           - "Group writes in a transaction"
@@ -163,6 +169,7 @@ sections:
         difficulty: INTERMEDIATE
         estimatedMinutes: 45
         description: "Orchestrate multi-service local environments with Compose."
+        prerequisites: [be-docker-images]
         objectives:
           - "Compose services"
           - "Share networks and volumes"

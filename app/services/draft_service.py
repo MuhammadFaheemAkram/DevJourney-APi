@@ -49,7 +49,10 @@ RULES CHECKED ON EVERY WRITE (one entity at a time)
     challenge -> topic or none; it must exist in the draft;
   - ids never change (they're in learners' progress): a "move" is a new parent;
   - delete only leaves: a topic with resources or challenges can't go
-    (409 HAS_CHILDREN), so nothing is left pointing at nothing.
+    (409 HAS_CHILDREN), so nothing is left pointing at nothing;
+  - prerequisites (Phase 5): each must be a draft topic, and the save may
+    not close a cycle (422 PREREQUISITE_CYCLE, with the cycle); a topic
+    that other topics need can't be deleted (409 HAS_DEPENDENTS).
 The WHOLE draft is checked when it is shown and when it is submitted
 (assemble_draft): e.g. a section must have at least one topic.
 """
@@ -80,6 +83,7 @@ from app.domain.content import (
     cross_check,
 )
 from app.domain.content_diff import diff, flatten
+from app.domain.graph import find_cycle
 from app.models import AuditAction, ContentReview, DraftEntity, DraftKind, DraftWorkspace, ReviewStatus, User
 from app.services.audit import record
 from app.services.catalog_import import (
@@ -130,6 +134,14 @@ class DraftInvalidError(BusinessRuleError):
 
 class HasChildrenError(ConflictError):
     code = "HAS_CHILDREN"
+
+
+class HasDependentsError(ConflictError):
+    code = "HAS_DEPENDENTS"
+
+
+class PrerequisiteCycleError(BusinessRuleError):
+    code = "PREREQUISITE_CYCLE"
 
 
 def etag_for(entity: DraftEntity) -> str:
@@ -291,8 +303,12 @@ async def draft_matches_published(db: AsyncSession) -> bool:
     content, problems = await assemble_draft(db)
     if problems:
         return False  # a half-finished edit is an unpublished change too
-    newest = await newest_release(db)
-    return newest is not None and newest.content_hash == content.content_hash()
+    # Hash the LIVE catalog now instead of reading the hash stored on the
+    # release: a stored hash was computed with the content format of ITS
+    # day. Phase 5 added `prerequisites` to every topic, so release 3's
+    # stored hash could never match again (found in the live check).
+    published = await load_published_content(db)
+    return published is not None and published.content_hash() == content.content_hash()
 
 
 async def reset_draft(db: AsyncSession, content: Content, release: int | None) -> None:
@@ -446,6 +462,8 @@ class DraftService:
 
         data = self._check_fields(kind, entity_id, write.data)
         await self._check_parent(kind, write.parent_id)
+        if kind == DraftKind.TOPIC:
+            await self._check_prerequisites(entity_id, data.get("prerequisites", []))
         position = write.position
         if position is None:
             position = await self._next_position(kind, write.parent_id, existing)
@@ -526,6 +544,22 @@ class DraftService:
                     "Move or delete those first."
                 )
 
+        if kind == DraftKind.TOPIC:
+            dependents = await self.db.scalars(
+                select(DraftEntity.id)
+                .where(
+                    DraftEntity.kind == DraftKind.TOPIC,
+                    # JSONB containment (@>): "data.prerequisites includes this id".
+                    DraftEntity.data["prerequisites"].contains([entity_id]),
+                )
+                .order_by(DraftEntity.id)
+            )
+            names = list(dependents)
+            if names:
+                raise HasDependentsError(
+                    f"topic {entity_id!r} is a prerequisite of: {', '.join(names)}. Remove it from their lists first."
+                )
+
         before = describe(existing)
         await self.db.delete(existing)
         workspace.revision = workspace.revision + 1
@@ -577,6 +611,26 @@ class DraftService:
             raise BusinessRuleError(f"A {kind.value} needs a parent {parent_kind.value} (parentId).")
         if await self.db.get(DraftEntity, (parent_kind, parent_id)) is None:
             raise BusinessRuleError(f"No {parent_kind.value} {parent_id!r} in the draft.")
+
+    async def _check_prerequisites(self, topic_id: str, needed: list[str]) -> None:
+        """Every prerequisite is a draft topic, and this save doesn't close a cycle (the whole graph, checked now)."""
+        graph: dict[str, list[str]] = {}
+        for row in await self.db.execute(
+            select(DraftEntity.id, DraftEntity.data).where(DraftEntity.kind == DraftKind.TOPIC)
+        ):
+            graph[row.id] = list(row.data.get("prerequisites", []))
+        unknown = []
+        for prerequisite_id in needed:
+            if prerequisite_id not in graph:
+                unknown.append(prerequisite_id)
+        if unknown:
+            raise BusinessRuleError(f"No topic {', '.join(repr(item) for item in unknown)} in the draft.")
+        graph[topic_id] = list(needed)  # the graph AS IT WOULD BE after this save
+        cycle = find_cycle(graph)
+        if cycle is not None:
+            raise PrerequisiteCycleError(
+                "These prerequisites would form a cycle (each needs the next): " + " -> ".join(cycle)
+            )
 
     async def _next_position(self, kind: DraftKind, parent_id: str | None, existing: DraftEntity | None) -> int:
         """
