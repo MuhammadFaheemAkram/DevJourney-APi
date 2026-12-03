@@ -1,0 +1,195 @@
+{
+  "format_version": 1,
+  "schemathesis_version": "4.34.4",
+  "entries": [
+    {
+      "id": "3bc7ae",
+      "operation": "DELETE /api/v1/admin/draft/{kind}/{entity_id}",
+      "check": "positive_data_acceptance",
+      "failure": "RejectedPositiveData",
+      "signature": "412",
+      "first_seen": "2026-12-03",
+      "last_seen": "2026-12-03"
+    },
+    {
+      "id": "71e11f",
+      "operation": "GET /api/v1/admin/audit",
+      "check": "positive_data_acceptance",
+      "failure": "RejectedPositiveData",
+      "signature": "422",
+      "first_seen": "2026-12-03",
+      "last_seen": "2026-12-03"
+    },
+    {
+      "id": "dd6639",
+      "operation": "GET /api/v1/admin/draft/{kind}",
+      "check": "positive_data_acceptance",
+      "failure": "RejectedPositiveData",
+      "signature": "422",
+      "first_seen": "2026-12-03",
+      "last_seen": "2026-12-03"
+    },
+    {
+      "id": "ea9b94",
+      "operation": "GET /api/v1/me/notes",
+      "check": "positive_data_acceptance",
+      "failure": "RejectedPositiveData",
+      "signature": "422",
+      "first_seen": "2026-12-03",
+      "last_seen": "2026-12-03"
+    },
+    {
+      "id": "7b6762",
+      "operation": "PATCH /api/v1/me",
+      "check": "positive_data_acceptance",
+      "failure": "RejectedPositiveData",
+      "signature": "422",
+      "first_seen": "2026-12-03",
+      "last_seen": "2026-12-03"
+    },
+    {
+      "id": "bdfd57",
+      "operation": "PATCH /api/v1/settings",
+      "check": "negative_data_rejection",
+      "failure": "AcceptedNegativeData",
+      "signature": "200",
+      "first_seen": "2026-12-03",
+      "last_seen": "2026-12-03"
+    },
+    {
+      "id": "3c67af",
+      "operation": "PATCH /api/v1/settings",
+      "check": "positive_data_acceptance",
+      "failure": "RejectedPositiveData",
+      "signature": "422",
+      "first_seen": "2026-12-03",
+      "last_seen": "2026-12-03"
+    },
+    {
+      "id": "f63b99",
+      "operation": "POST /api/v1/admin/reviews",
+      "check": "positive_data_acceptance",
+      "failure": "RejectedPositiveData",
+      "signature": "422",
+      "first_seen": "2026-12-03",
+      "last_seen": "2026-12-03"
+    },
+    {
+      "id": "76b0f1",
+      "operation": "POST /api/v1/admin/reviews/{review_id}/reject",
+      "check": "positive_data_acceptance",
+      "failure": "RejectedPositiveData",
+      "signature": "422",
+      "first_seen": "2026-12-03",
+      "last_seen": "2026-12-03"
+    },
+    {
+      "id": "284615",
+      "operation": "POST /api/v1/auth/register",
+      "check": "positive_data_acceptance",
+      "failure": "RejectedPositiveData",
+      "signature": "422",
+      "first_seen": "2026-12-03",
+      "last_seen": "2026-12-03"
+    },
+    {
+      "id": "ab0900",
+      "operation": "POST /api/v1/me/progress/batch",
+      "check": "positive_data_acceptance",
+      "failure": "RejectedPositiveData",
+      "signature": "422",
+      "first_seen": "2026-12-03",
+      "last_seen": "2026-12-03"
+    },
+    {
+      "id": "26eb82",
+      "operation": "POST /api/v1/me/reminders/test",
+      "check": "positive_data_acceptance",
+      "failure": "RejectedPositiveData",
+      "signature": "422",
+      "first_seen": "2026-12-03",
+      "last_seen": "2026-12-03"
+    },
+    {
+      "id": "141288",
+      "operation": "POST /api/v1/me/reviews/{topic_id}",
+      "check": "positive_data_acceptance",
+      "failure": "RejectedPositiveData",
+      "signature": "422",
+      "first_seen": "2026-12-03",
+      "last_seen": "2026-12-03"
+    },
+    {
+      "id": "07f274",
+      "operation": "PUT /api/v1/admin/draft/{kind}/{entity_id}",
+      "check": "positive_data_acceptance",
+      "failure": "RejectedPositiveData",
+      "signature": "412",
+      "first_seen": "2026-12-03",
+      "last_seen": "2026-12-03"
+    },
+    {
+      "id": "4bc67a",
+      "operation": "PUT /api/v1/admin/draft/{kind}/{entity_id}",
+      "check": "positive_data_acceptance",
+      "failure": "RejectedPositiveData",
+      "signature": "422",
+      "first_seen": "2026-12-03",
+      "last_seen": "2026-12-03"
+    },
+    {
+      "id": "dae4f7",
+      "operation": "PUT /api/v1/admin/draft/{kind}/{entity_id}",
+      "check": "positive_data_acceptance",
+      "failure": "RejectedPositiveData",
+      "signature": "428",
+      "first_seen": "2026-12-03",
+      "last_seen": "2026-12-03"
+    },
+    {
+      "id": "ab00c7",
+      "operation": "PUT /api/v1/me/challenges/{challenge_id}",
+      "check": "positive_data_acceptance",
+      "failure": "RejectedPositiveData",
+      "signature": "422",
+      "first_seen": "2026-12-03",
+      "last_seen": "2026-12-03"
+    },
+    {
+      "id": "5f480f",
+      "operation": "PUT /api/v1/me/devices/{installation_id}",
+      "check": "positive_data_acceptance",
+      "failure": "RejectedPositiveData",
+      "signature": "422",
+      "first_seen": "2026-12-03",
+      "last_seen": "2026-12-03"
+    },
+    {
+      "id": "465a9b",
+      "operation": "PUT /api/v1/me/goals/{goal_id}/progress",
+      "check": "positive_data_acceptance",
+      "failure": "RejectedPositiveData",
+      "signature": "422",
+      "first_seen": "2026-12-03",
+      "last_seen": "2026-12-03"
+    },
+    {
+      "id": "79b212",
+      "operation": "PUT /api/v1/me/notes/{note_id}",
+      "check": "positive_data_acceptance",
+      "failure": "RejectedPositiveData",
+      "signature": "422",
+      "first_seen": "2026-12-03",
+      "last_seen": "2026-12-03"
+    },
+    {
+      "id": "a63904",
+      "operation": "PUT /api/v1/me/progress/topics/{topic_id}",
+      "check": "positive_data_acceptance",
+      "failure": "RejectedPositiveData",
+      "signature": "422",
+      "first_seen": "2026-12-03",
+      "last_seen": "2026-12-03"
+    }
+  ]
+}

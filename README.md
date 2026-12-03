@@ -7,10 +7,10 @@ The backend for the **DevJourney** learning-hub apps:
 It is the 6th backend in the series (after SpendWise, Evently, Momentum and ConnectHub). Like the last three, it is **async**: FastAPI, SQLAlchemy `AsyncSession`, asyncpg, PostgreSQL and Alembic. It runs on port **8008**.
 
 - Plan and phases: [docs/ROADMAP.md](docs/ROADMAP.md)
-- What each phase built: [Phase 1](docs/PHASE_1_SUMMARY.md), [Phase 2](docs/PHASE_2_SUMMARY.md), [Phase 3](docs/PHASE_3_SUMMARY.md), [Phase 4](docs/PHASE_4_SUMMARY.md), [Phase 5](docs/PHASE_5_SUMMARY.md), [Phase 6](docs/PHASE_6_SUMMARY.md), [Phase 7](docs/PHASE_7_SUMMARY.md)
+- What each phase built: [Phase 1](docs/PHASE_1_SUMMARY.md), [Phase 2](docs/PHASE_2_SUMMARY.md), [Phase 3](docs/PHASE_3_SUMMARY.md), [Phase 4](docs/PHASE_4_SUMMARY.md), [Phase 5](docs/PHASE_5_SUMMARY.md), [Phase 6](docs/PHASE_6_SUMMARY.md), [Phase 7](docs/PHASE_7_SUMMARY.md), [Phase 8](docs/PHASE_8_SUMMARY.md)
 - Every concept so far, in one place: [docs/LEARNING_NOTES.md](docs/LEARNING_NOTES.md)
 
-**Status:** Phases 1–6 of 8 are done: foundation, accounts, the published catalog; each learner's progress, bookmarks, notes and challenge attempts; goals, streaks, the dashboard and analytics; the CMS (drafts, review, publish, audit) and catalog deltas; the learning graph (prerequisites across roadmaps, locked/ready topics, "what next?") and spaced review; full-text search over the catalog and your notes (ranking, search as you type, "did you mean"). See the roadmap for what comes next.
+**Status:** all 8 backend phases are done: foundation, accounts, the published catalog; each learner's progress, bookmarks, notes and challenge attempts; goals, streaks, the dashboard and analytics; the CMS (drafts, review, publish, audit) and catalog deltas; the learning graph (prerequisites across roadmaps, locked/ready topics, "what next?") and spaced review; full-text search over the catalog and your notes (ranking, search as you type, "did you mean"); reminders, push, data export and account deletion; production work (monthly partitions + BRIN measured at 50M events, OpenTelemetry tracing into Jaeger, Schemathesis fuzzing, Docker Compose with nginx caching and two API replicas). Next: the Android and iOS apps on this API (see the roadmap).
 
 ---
 
@@ -206,6 +206,40 @@ Tests use their own database (`TEST_DATABASE_URL`):
 .venv/bin/python -m pyflakes app tests scripts alembic
 ```
 
+### Phase 8: the whole stack in containers
+
+Colima (or Docker Desktop) running; `.env` also holds `POSTGRES_PASSWORD`. Ports: nginx 8088, PostgreSQL 5448, Jaeger UI 16686, so the stack runs next to the development setup.
+
+```bash
+docker compose up --build -d
+```
+
+```bash
+docker compose ps
+```
+
+Then http://localhost:8088/docs (through nginx, two replicas) and http://localhost:16686 (traces). `curl -i http://localhost:8088/api/v1/catalog` twice shows `X-Cache-Status: MISS`, then `HIT`. The load test (300 learners, 60 s, one replica restarted 25 s in):
+
+```bash
+.venv/bin/python -m scripts.load_mixed --db-url "postgresql+asyncpg://devjourney_api_user:<POSTGRES_PASSWORD>@127.0.0.1:5448/devjourney_db" --restart-at 25
+```
+
+```bash
+docker compose down
+```
+
+Fuzz every endpoint (TEST database, its own server on 8018; exit 0 = nothing new beyond `scripts/fuzz_baseline.json`):
+
+```bash
+.venv/bin/python -m scripts.fuzz_api --seed 8008
+```
+
+Tracing in development: set `OTEL_ENABLED=true` in `.env` and run a Jaeger that accepts spans on localhost:4318 (the Compose one keeps 4318 inside its network):
+
+```bash
+docker run --rm -d --name jaeger-dev -p 16686:16686 -p 4318:4318 jaegertracing/jaeger:2.23.0
+```
+
 ---
 
 ## API
@@ -261,6 +295,7 @@ Paths sit under `/api/v1` (except the health checks). Errors use one shape: `{"c
 | POST | `/admin/releases` | admin | Publish an approved review |
 | GET / PUT | `/admin/users`, `/admin/users/{id}/role` | admin | Find accounts; change a role |
 | GET | `/admin/audit` | admin | Who changed what, newest first |
+| GET | `/admin/stats/activity?days=` | editor | Per day (up to 90): events, active learners, topics, challenges, reviews; + range totals |
 
 **Offline writes (how the apps will use them):** the app updates its local database at once and queues the request in an outbox. The outbox sends it when online and retries on failure; that is safe because every write is idempotent and carries the time it happened on the phone. The server keeps the newest change per item, clamps future times to now, and refuses history writes older than 30 days (`OCCURRED_AT_TOO_OLD`).
 
@@ -293,13 +328,19 @@ app/
                            recommendation (path, /me/next), spaced_review,
                            search_index (kept in step with releases) + search_service,
                            reminder_service, push_delivery, export_service
-  jobs/                    the arq worker (Phase 7): reminder_jobs, export_jobs, account_jobs, worker.py
-  api/                     routes + dependencies (DbSession, CurrentUser, services)
+  jobs/                    the arq worker (Phase 7): reminder_jobs, export_jobs, account_jobs,
+                           maintenance_jobs (Phase 8: monthly partitions), worker.py
+  api/                     routes + dependencies (DbSession, CurrentUser, services),
+                           openapi_errors (the documented error responses), params (BIGINT_MAX)
+  core/tracing.py          OpenTelemetry (Phase 8): spans for requests, SQL, Redis and jobs
 content/                   the catalog, as YAML (see "The catalog")
 scripts/                   import_content.py, seed_demo_data.py, set_role.py, measure_search.py,
-                           measure_reminders.py, check_fcm.py
+                           measure_reminders.py, check_fcm.py, measure_partitions.py (50M events),
+                           fuzz_api.py + fuzz_baseline.json (Schemathesis), load_mixed.py
 alembic/                   migrations
-tests/                     304 tests against a real PostgreSQL test database (+ Hypothesis property tests)
+deploy/nginx.conf          the proxy: load balancing + the catalog cache
+Dockerfile, docker-compose.yml   one image; migrate, catalog, api x2, worker, proxy, db, redis, jaeger
+tests/                     325 tests against a real PostgreSQL test database (+ Hypothesis property tests)
 docs/                      roadmap, phase summaries, learning notes
 ```
 
@@ -355,6 +396,11 @@ The layers are the same as ConnectHub's: **route → service → repository/SQL 
 - **Exports behind a signed link** (HMAC, 15 minutes), so the phone's system downloader can fetch them without our login header; the files are written atomically and deleted after a day.
 - **Account deletion is immediate for the user, asynchronous for the data:** sessions, devices and reminders end in the request; a job (with a sweeper) removes the rest.
 - **Long id lists are one array parameter** (`= ANY($1)`) and big inserts are batched: PostgreSQL allows 32,767 parameters per statement (found by measuring a 10,000-topic catalog).
+- **`learning_events` in monthly partitions** (Phase 8), measured at 50M rows: per-learner queries no faster (the B-tree does the work), VACUUM per month ~15× faster, old months detachable. A nightly job keeps 3 months ahead with `LIKE` + `ATTACH` (never `PARTITION OF`, which blocks every read); a DEFAULT partition catches mistakes.
+- **BRIN for the date, B-trees for the learner:** 624 kB instead of 331 MB for "all learners, these days"; useless for user_id, so per-learner reads keep their B-tree.
+- **Tracing off by default, on in Compose:** one trace from the request through SQL and Redis into the worker's job (the context rides in the job's arguments); `X-Trace-Id` on every response and `trace_id` in every log line.
+- **The OpenAPI schema is a contract, checked by a fuzzer:** every error status is documented with the real error body; inputs are strict at the edge (no numbers as dates, no `false` as 0, BIGINT-bounded ids); validation comes before If-Match (RFC 9110).
+- **nginx caches only the public catalog paths**, following the API's own Cache-Control/ETag (stampede lock, stale-while-revalidate); per-request headers are never cached. Two API replicas, so a restart drops no requests.
 
 ---
 
@@ -390,3 +436,8 @@ The layers are the same as ConnectHub's: **route → service → repository/SQL 
 28. Stop the worker for 5 minutes around a reminder's time, then start it. Then do it for 35 minutes. What do `lastOutcome` and the worker log say each time?
 29. Take a download link, change one character of `expires`, and request it. Then compute the right signature yourself with `hmac` in Python. Why can't a client do that?
 30. In `send_reminder`, move the text building (`_message`) back before the first commit and run `test_the_weekly_summary`. Read the error, then explain what it would have broken in production.
+31. Run `EXPLAIN SELECT count(*) FROM learning_events WHERE local_date >= current_date - 7` and then without the `WHERE`. How many partitions does each plan read? Now try `WHERE occurred_at >= now() - interval '7 days'`: why are no partitions pruned?
+32. In `app/jobs/account_jobs.py`, remove `user_id = :user_id AND` from the outer learning-events DELETE and run `scripts/measure_partitions.py --small`. Compare the deletion lines, then read both plans.
+33. Start the Compose stack, call `POST /api/v1/me/exports` through nginx and open its `X-Trace-Id` in Jaeger. Which span is the job, which process ran it, and how long did the job wait in Redis?
+34. Remove `ClientDateTime` from `NoteWrite.updated_at` (back to `AwareDatetime`) and run `scripts/fuzz_api.py`. What does Schemathesis report, and what date did `"updatedAt": 0` become?
+35. Run the load test with `--restart-at 25` twice: once as is, once with `proxy_next_upstream off;` in `deploy/nginx.conf` (recreate the proxy; `error timeout` is nginx's default, written out for clarity). Compare the 5xx column and the timeline.

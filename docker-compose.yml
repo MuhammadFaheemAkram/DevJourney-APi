@@ -1,0 +1,155 @@
+# ---------------------------------------------------------------------------
+# DevJourney: everything in containers (Phase 8), run for real on Colima.
+#
+#     colima start --cpu 4 --memory 6       (once per boot: the Linux VM)
+#     docker compose up --build -d          (build the image, start everything)
+#     docker compose ps                     (all healthy?)
+#     docker compose logs -f api worker
+#     docker compose down                   (stop; data stays in the volumes)
+#
+#   proxy     nginx on :8088 -> the API replicas, + the shared catalog cache
+#   api  x2   Uvicorn, ONE process each, no published port (only via the proxy)
+#   worker    arq: reminders, exports, deletions, partitions (and the crons)
+#   migrate   `alembic upgrade head` once, then exits
+#   catalog   publishes content/ as the catalog (once; a no-op when unchanged)
+#   db        PostgreSQL 18 (127.0.0.1:5448 for psql and the load test's seeding)
+#   redis     Redis 8: the job queue
+#   jaeger    the traces: UI on http://localhost:16686 (OTLP in on 4318, inside only)
+#
+# Ports differ from the development setup (8008, 5432) so both can run side
+# by side.
+#
+# Values in ${...} come from .env (never committed): JWT_SECRET_KEY,
+# POSTGRES_PASSWORD, DEMO_USER_PASSWORD. The containers get ONLY the
+# variables listed here.
+#
+# CONNECTION BUDGET (PostgreSQL allows 100 by default):
+#   api     2 replicas x (10 pool + 10 overflow) = 40
+#   worker  1 process  x 10 (= its 10 jobs)        = 10
+#   migrate, catalog, seeding, psql                = a few      -> ~55
+# ---------------------------------------------------------------------------
+
+x-app: &app
+  image: devjourney-api:local
+  pull_policy: never
+  environment: &app-env
+    DATABASE_URL: postgresql+asyncpg://devjourney_api_user:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/devjourney_db
+    REDIS_URL: redis://redis:6379/0
+    JWT_SECRET_KEY: ${JWT_SECRET_KEY:?set JWT_SECRET_KEY in .env}
+    DEMO_USER_PASSWORD: ${DEMO_USER_PASSWORD:-}
+    # log = pushes are only logged. For real FCM: COMPOSE_PUSH_PROVIDER=fcm
+    # (the worker mounts ./secrets read-only; see FIREBASE_CREDENTIALS_FILE).
+    PUSH_PROVIDER: ${COMPOSE_PUSH_PROVIDER:-log}
+    FIREBASE_CREDENTIALS_FILE: secrets/firebase-service-account.json
+    LOG_JSON: "true"
+    # Phase 8: every replica and the worker send their spans to Jaeger.
+    OTEL_ENABLED: "true"
+    OTEL_EXPORTER_ENDPOINT: http://jaeger:4318
+    OTEL_SAMPLE_RATIO: ${COMPOSE_OTEL_SAMPLE_RATIO:-1.0}
+
+services:
+  db:
+    image: postgres:18
+    # pg_stat_statements: total time per query shape, the first thing to look
+    # at when the database is busy.
+    command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements", "-c", "pg_stat_statements.track=top"]
+    environment:
+      POSTGRES_USER: devjourney_api_user
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: devjourney_db
+    ports: ["127.0.0.1:5448:5432"]   # this Mac only
+    volumes:
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U devjourney_api_user -d devjourney_db"]
+      interval: 2s
+      retries: 30
+
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      retries: 30
+
+  jaeger:
+    # All-in-one (collector + storage in memory + UI): fine for one machine.
+    # Production keeps traces in Elasticsearch/OpenSearch/Cassandra, sampled.
+    image: jaegertracing/jaeger:2.23.0
+    ports: ["127.0.0.1:16686:16686"]   # the UI; OTLP (4318) stays on the Compose network
+
+  migrate:
+    <<: *app
+    build: .    # only here: with `build` on every service, Compose builds the same image in parallel
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  catalog:
+    <<: *app
+    # Publishes content/*.yaml as the next release. Safe on every start:
+    # unchanged files make no new release (and it refuses to overwrite
+    # unpublished CMS edits).
+    command: ["python", "-m", "scripts.import_content", "--note", "docker compose up"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  api:
+    <<: *app
+    deploy:
+      replicas: 2
+    environment:
+      <<: *app-env
+      DB_POOL_SIZE: "10"
+      DB_MAX_OVERFLOW: "10"
+    volumes:
+      - exports:/app/var/exports   # the worker writes the ZIPs, the API serves them
+    depends_on:
+      catalog:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      jaeger:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8008/ready', timeout=3)"]
+      interval: 5s
+      retries: 12
+    stop_grace_period: 20s   # > --timeout-graceful-shutdown 10
+
+  worker:
+    <<: *app
+    command: ["arq", "app.jobs.worker.WorkerSettings"]
+    environment:
+      <<: *app-env
+      DB_POOL_SIZE: "10"      # = WORKER_MAX_JOBS (10 jobs at once): never waits, never churns
+      DB_MAX_OVERFLOW: "0"
+    volumes:
+      - exports:/app/var/exports
+      - ./secrets:/app/secrets:ro   # the Firebase key, only if COMPOSE_PUSH_PROVIDER=fcm
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    # SIGTERM -> no new jobs; running ones get WORKER_SHUTDOWN_WAIT_SECONDS, then cancelled.
+    stop_grace_period: 40s
+
+  proxy:
+    image: nginx:1.28-alpine
+    ports: ["8088:80"]
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  db-data:
+  redis-data:
+  exports:

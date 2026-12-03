@@ -111,7 +111,9 @@ async def open_download(db: AsyncSession, export_id: uuid.UUID, expires: int, si
     """
     # compare_digest takes the same time however many characters match: a
     # plain == would let an attacker find the signature byte by byte by timing.
-    if not hmac.compare_digest(sign(export_id, expires), signature):
+    # Bytes, not str: compare_digest refuses str with non-ASCII characters
+    # (a TypeError, i.e. a 500, for a made-up signature; found by fuzzing).
+    if not hmac.compare_digest(sign(export_id, expires).encode(), signature.encode()):
         raise ForbiddenError("This download link isn't valid.")
     now = clock.utc_now()
     if now.timestamp() > expires:

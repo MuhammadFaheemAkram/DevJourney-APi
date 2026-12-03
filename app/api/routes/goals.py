@@ -16,9 +16,9 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Query, status
-from pydantic import AwareDatetime
 
 from app.api.deps import GoalServiceDep
+from app.schemas.common import ClientDateTime
 from app.schemas.insights import GoalProgressWrite, GoalResponse, GoalWrite
 
 router = APIRouter(prefix="/me/goals", tags=["Goals"])
@@ -43,7 +43,7 @@ async def put_goal(goal_id: uuid.UUID, body: GoalWrite, service: GoalServiceDep)
 async def delete_goal(
     goal_id: uuid.UUID,
     service: GoalServiceDep,
-    occurred_at: Annotated[AwareDatetime | None, Query(alias="occurredAt")] = None,
+    occurred_at: Annotated[ClientDateTime | None, Query(alias="occurredAt")] = None,
 ):
     """Soft delete. Always 204."""
     await service.delete(goal_id, occurred_at)

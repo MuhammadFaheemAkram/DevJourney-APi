@@ -17,6 +17,7 @@ import uuid
 from fastapi import APIRouter, status
 
 from app.api.deps import CurrentUser, DeviceServiceDep, MeServiceDep
+from app.api.openapi_errors import errors
 from app.schemas import DeviceRegister, DeviceResponse, MeResponse, MeUpdate
 from app.schemas.exports import DeletionRequest, DeletionResponse
 
@@ -56,7 +57,7 @@ async def remove_device(installation_id: uuid.UUID, service: DeviceServiceDep):
     await service.remove(installation_id)
 
 
-@router.post("/deletion", response_model=DeletionResponse, status_code=status.HTTP_202_ACCEPTED)
+@router.post("/deletion", response_model=DeletionResponse, status_code=status.HTTP_202_ACCEPTED, responses=errors(409, 429))
 async def delete_account(body: DeletionRequest, service: MeServiceDep):
     """
     `{"password": "..."}`. 202: from now on the account is gone for you (every

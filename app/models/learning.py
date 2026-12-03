@@ -49,6 +49,7 @@ from sqlalchemy import (
     BigInteger,
     CheckConstraint,
     Computed,
+    DDL,
     Date,
     DateTime,
     Enum,
@@ -59,6 +60,7 @@ from sqlalchemy import (
     SmallInteger,
     String,
     Text,
+    event,
     func,
     text,
 )
@@ -116,8 +118,44 @@ class LearningEvent(Base):
                       Phase 3's streak query is a simple GROUP BY local_date.
         recorded_at   when the server received it (debugging, auditing)
 
-    BIGINT identity id: this is the table that grows fastest (Phase 8 splits
-    it into monthly partitions); 2 billion rows is reachable, 9 quintillion isn't.
+    BIGINT identity id: this is the table that grows fastest; 2 billion rows
+    is reachable, 9 quintillion isn't.
+
+    MONTHLY PARTITIONS (Phase 8)
+    ----------------------------
+    The table is PARTITIONED BY RANGE (local_date): one real table per month
+    (learning_events_y2026m12, ...) behind one name. Code still reads and
+    writes `learning_events`; PostgreSQL routes each row to its month and
+    skips the months a query can't touch ("partition pruning").
+
+        learning_events                  the parent: no rows of its own
+          learning_events_y2026m11       local_date in [2026-11-01, 2026-12-01)
+          learning_events_y2026m12       ...
+          learning_events_default        anything no month covers (a safety
+                                         net: should stay EMPTY)
+
+    Android analogy: one Room @Dao over several @Entity tables, where the
+    database itself picks the table.
+
+    What it buys (measured at 50M rows in docs/PHASE_8_SUMMARY.md):
+      - queries over a date range read only those months;
+      - VACUUM, index builds and backups work month by month, and old
+        months stop changing (they're never vacuumed again);
+      - a month can later be detached to cheaper storage in one statement.
+    What it costs:
+      - the PRIMARY KEY must contain the partition key: (id, local_date);
+      - a query WITHOUT local_date visits every month's index (the streak
+        query, the export, the deletion): measured, still milliseconds;
+      - someone must create next month's table before it starts. That's
+        the worker's daily `maintain_partitions` job
+        (app/services/event_partitions.py), 3 months ahead.
+
+    BRIN INDEX on local_date: events arrive in time order, so the rows of
+    one day sit next to each other on disk. A BRIN index stores only "this
+    block range holds dates X..Y": a few KB where a B-tree needs hundreds of
+    MB, and enough for "what happened across ALL learners in the last 30
+    days" (GET /admin/stats/activity). Per-learner reads keep the B-tree
+    (user_id, local_date).
     """
 
     __tablename__ = "learning_events"
@@ -131,6 +169,8 @@ class LearningEvent(Base):
         ),
         Index("ix_learning_events_user_occurred", "user_id", "occurred_at"),
         Index("ix_learning_events_user_local_date", "user_id", "local_date"),
+        Index("ix_learning_events_local_date_brin", "local_date", postgresql_using="brin"),
+        {"postgresql_partition_by": "RANGE (local_date)"},
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
@@ -139,8 +179,20 @@ class LearningEvent(Base):
     topic_id: Mapped[str | None] = mapped_column(ForeignKey("topics.id", ondelete="RESTRICT"), index=True)
     challenge_id: Mapped[str | None] = mapped_column(ForeignKey("challenges.id", ondelete="RESTRICT"), index=True)
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    local_date: Mapped[date] = mapped_column(Date)
+    # Part of the primary key: a partitioned table's unique keys must
+    # include the partition key (each month checks uniqueness on its own).
+    local_date: Mapped[date] = mapped_column(Date, primary_key=True)
     recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# Tables built from the models (the tests' create_all) get the DEFAULT
+# partition right away, or no insert would have a table to land in. The
+# migration creates the monthly ones; the worker keeps adding them.
+event.listen(
+    LearningEvent.__table__,
+    "after_create",
+    DDL("CREATE TABLE learning_events_default PARTITION OF learning_events DEFAULT"),
+)
 
 
 class TopicBookmark(Base):

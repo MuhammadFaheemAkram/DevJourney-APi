@@ -12,9 +12,9 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Query, status
-from pydantic import AwareDatetime
 
 from app.api.deps import NoteServiceDep
+from app.schemas.common import ClientDateTime
 from app.schemas.learning import NotePage, NoteResponse, NoteWrite
 from app.services.note_service import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE
 
@@ -54,7 +54,7 @@ async def put_note(note_id: uuid.UUID, body: NoteWrite, service: NoteServiceDep)
 async def delete_note(
     note_id: uuid.UUID,
     service: NoteServiceDep,
-    occurred_at: Annotated[AwareDatetime | None, Query(alias="occurredAt")] = None,
+    occurred_at: Annotated[ClientDateTime | None, Query(alias="occurredAt")] = None,
 ):
     """Soft delete. Always 204. An edit made AFTER `occurredAt` (on another phone) still wins and restores it."""
     await service.delete(note_id, occurred_at)

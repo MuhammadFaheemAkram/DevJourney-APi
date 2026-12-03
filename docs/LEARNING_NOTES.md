@@ -415,3 +415,49 @@ SELECT ... WHERE is_cycle LIMIT 1
 - Ask for the password again; answer a wrong one with 422, not 401 (a 401 makes the app think the session ended).
 - Shared history keeps its rows with `ON DELETE SET NULL`; staff accounts aren't self-deleted.
 - Measure before batching: 23,000 rows took 32 ms. Batches are insurance for millions, not a necessity here.
+
+## Phase 8: Production (Partitions, Tracing, Fuzzing, Compose)
+
+### Partitioning
+- `PARTITION BY RANGE (local_date)`: one real table per month behind one name. Reads and writes use the parent; PostgreSQL routes rows and skips months a query can't touch (partition pruning).
+- Unique keys must include the partition key: the primary key becomes `(id, local_date)`.
+- A query WITHOUT the partition key visits every month's index. Per-learner queries stayed in the same range at 50M rows (under 1 ms for most learners; the most active one's full-history streak 6 ms plain vs 6-9 ms partitioned, 26 index scans): the (user_id, local_date) B-tree does the work, partitions don't speed it up.
+- What partitions buy: date-range scans over everyone read only those months; VACUUM and index work per month; old months freeze; a month can be detached. They're about MAINTENANCE and RANGE SCANS, not single-user speed.
+- Someone must create next month's table: a nightly job, 3 months ahead, plus a DEFAULT partition as a safety net that should stay empty.
+- Create partitions with `CREATE TABLE (LIKE parent)` + `ATTACH PARTITION` (SHARE UPDATE EXCLUSIVE on the parent), not `CREATE TABLE ... PARTITION OF` (ACCESS EXCLUSIVE: every read waits).
+- A month can't be created while DEFAULT holds its rows: move them (DELETE ... RETURNING into the new table) in the same transaction, then attach.
+- An existing table can't become partitioned in place: rename, create, copy (OVERRIDING SYSTEM VALUE keeps ids), setval the sequence, drop. Names that are global in a schema (index names, sequences) must be renamed first.
+- PLANS CHANGE: `DELETE ... WHERE (id, local_date) IN (subquery)` became a hash join over a sequential scan of every month (2M rows: 267 ms per batch). Repeating `user_id = :user_id` on the outer query narrows each month by its index first (50M rows, 5,000-row batch: ~1 s -> 42-50 ms; it beats the old plain-table query too). Always re-measure the write paths after partitioning.
+
+### BRIN
+- Block Range INdex: stores "blocks N..M hold values X..Y". Kilobytes instead of a B-tree's hundreds of MB.
+- Works only when the column follows the physical order (time-ordered inserts: dates). Useless for user_id.
+- Partition pruning already does BRIN's job at month granularity: BRIN pays off for ranges SMALLER than a partition (50M rows: 7 days 304 -> 188 ms with BRIN; 30 days, no gain). Per-row lookups still need a B-tree, and a B-tree on the date (142 ms, 331 MB) is still faster than both: BRIN trades a little speed for 500x less index.
+
+### Tracing (OpenTelemetry)
+- A trace = a tree of spans (timed steps). SERVER span per request, CLIENT spans for SQL/Redis, CONSUMER span for a job.
+- Across processes, the context travels as a W3C `traceparent` string: injected into the job's arguments, extracted in the worker.
+- Don't link fan-out jobs (27,000 reminders) to one cron span; let them start their own traces.
+- Sample at the root; children follow (ParentBased). Drop root CLIENT spans: polling and pool pings aren't work anyone asked for.
+- Batch span export in a background thread: requests never wait for the tracing backend.
+- Instrumentation libraries declare supported versions; outside them they instrument NOTHING with one log line. Test that spans really appear.
+- Logs carry the trace id; responses carry X-Trace-Id: from a bug report to the exact trace.
+
+### Fuzzing (Schemathesis)
+- Generates requests from the OpenAPI schema (valid, edge-case and invalid) and checks every answer: no 500s, documented status codes, bodies matching the schema, invalid input rejected, auth enforced.
+- Run it against a real server and a disposable database, rate limits off.
+- Its findings are mostly about the CONTRACT: undocumented status codes, schemas that say less than the code checks, inputs the database rejects (NUL bytes).
+- Python ints never overflow; PostgreSQL's BIGINT does (2^63 - 1). An unbounded int query parameter that reaches SQL is a 500 waiting to happen: give it `le=`.
+- Pydantic's lax mode is generous: numbers become datetimes (Unix time, even `"7.5e-238"`), `false` becomes 0. Fine for internal code, wrong for a public API: refuse them at the edge (a BeforeValidator, `StrictInt`).
+- RFC 9110: check preconditions (If-Match) only for a request that would otherwise succeed. Validate first, then 412.
+- A BASELINE records failures you read and accepted (business rules the schema can't express: unknown time zone, "too old"). Anything new still fails the run. Never update it without reading each new entry (one bad entry slipped in this way and hid a real bug).
+
+### Containers
+- One image, many roles: migrate (once), catalog import (once), API replicas, worker.
+- nginx as a shared cache for public responses: it follows the API's Cache-Control; `proxy_cache_lock` (one request fills a miss), `proxy_cache_background_update` + `use_stale updating` (stale-while-revalidate), `proxy_cache_revalidate` (If-None-Match upstream).
+- nginx inherits `proxy_set_header` only if a block defines none of its own: set them all at one level.
+- Budget database connections across replicas: replicas x (pool + overflow) + worker < max_connections.
+- A shared cache stores the HEADERS too: every HIT repeated the X-Request-ID / X-Trace-Id of the request that filled it. Hide per-request headers in cached locations and let the proxy add its own.
+- A single-file bind mount follows the file's inode: an editor that writes a new file (rename over the old one) leaves the container reading the old version. Recreate the container (or mount the directory).
+- A rolling restart had no failed requests (nginx retried idempotent requests on the other replica) but ~20 s of higher latency: the surviving replica takes all the load, then the restarted one warms up. Read latency as a TIMELINE, not one p95 for the whole run.
+- Tracing every request cost under 1 ms of p50 here: batch export in a background thread keeps it off the request path.

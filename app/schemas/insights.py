@@ -13,11 +13,11 @@ from datetime import date
 from enum import StrEnum
 from typing import Annotated
 
-from pydantic import AwareDatetime, Field, StringConstraints
+from pydantic import Field, StringConstraints
 
 from app.models.enums import Difficulty, GoalMode, GoalPeriod
 from app.models.goal import GOAL_TITLE_LENGTH, MAX_GOAL_TARGET
-from app.schemas.common import CamelModel, UtcDateTime
+from app.schemas.common import CamelModel, ClientDateTime, UtcDateTime
 from app.schemas.learning import NoteResponse, StrictModel
 
 GoalTitle = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=GOAL_TITLE_LENGTH)]
@@ -38,8 +38,8 @@ class GoalWrite(StrictModel):
         description="MANUAL: you set the count. TOPICS / CHALLENGES / MINUTES: counted automatically from your learning."
     )
     target_count: int = Field(ge=1, le=MAX_GOAL_TARGET)
-    created_at: AwareDatetime | None = None
-    updated_at: AwareDatetime
+    created_at: ClientDateTime | None = None
+    updated_at: ClientDateTime
 
 
 class GoalProgressWrite(StrictModel):
@@ -52,7 +52,7 @@ class GoalProgressWrite(StrictModel):
     """
 
     count: int = Field(ge=0, le=MAX_GOAL_TARGET)
-    occurred_at: AwareDatetime
+    occurred_at: ClientDateTime
 
 
 class GoalResponse(CamelModel):

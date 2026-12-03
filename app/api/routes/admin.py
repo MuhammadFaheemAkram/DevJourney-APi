@@ -23,6 +23,9 @@ THE CMS API (Phase 4), under /api/v1/admin. EDITOR or ADMIN role required
       PUT    /admin/users/{id}/role            {role}
       GET    /admin/audit                      ?entityKind= &entityId= &actorId= &action= &before= &limit=
 
+    Stats (editors, Phase 8)
+      GET    /admin/stats/activity             ?days=30: learning across ALL learners, per day
+
 Every answer is `Cache-Control: private, no-store` (middleware): drafts and
 the audit log are not for shared caches.
 """
@@ -32,9 +35,13 @@ from typing import Annotated
 
 from fastapi import APIRouter, Header, Query, Response, status
 
-from app.api.deps import AdminReviewServiceDep, AdminServiceDep, DraftServiceDep, EditorReviewServiceDep
+from app.api.deps import AdminReviewServiceDep, AdminServiceDep, DbSession, DraftServiceDep, EditorReviewServiceDep, EditorUser
+from app.api.openapi_errors import errors
+from app.api.params import BIGINT_MAX
+from app.core import clock
 from app.models import AuditAction, DraftKind, ReviewStatus, UserRole
 from app.schemas.admin import (
+    ActivityStatsResponse,
     AdminUserResponse,
     AuditEntryResponse,
     AuditPage,
@@ -51,15 +58,16 @@ from app.schemas.admin import (
     ReviewSubmit,
     RoleUpdate,
 )
+from app.services.activity_stats import MAX_DAYS, activity_stats
 from app.services.draft_service import DraftWrite, etag_for
 
 router = APIRouter(prefix="/admin", tags=["CMS (admin)"])
 
 IfMatch = Annotated[
-    str | None, Header(alias="If-Match", description='The ETag you loaded, e.g. "v3". Required to update or delete.')
+    str | None, Header(alias="If-Match", min_length=1, description='The ETag you loaded, e.g. "v3". Required to update or delete.')
 ]
 IfNoneMatch = Annotated[
-    str | None, Header(alias="If-None-Match", description="`*` = create; fail with 412 if it already exists.")
+    str | None, Header(alias="If-None-Match", min_length=1, description="`*` = create; fail with 412 if it already exists.")
 ]
 AUDIT_PAGE_SIZE = 50
 
@@ -105,7 +113,7 @@ async def read_draft_entity(kind: DraftKind, entity_id: str, response: Response,
     return entity
 
 
-@router.put("/draft/{kind}/{entity_id}", response_model=DraftEntityResponse)
+@router.put("/draft/{kind}/{entity_id}", response_model=DraftEntityResponse, responses=errors(412, 428))
 async def put_draft_entity(
     kind: DraftKind,
     entity_id: str,
@@ -129,7 +137,7 @@ async def put_draft_entity(
     return entity
 
 
-@router.delete("/draft/{kind}/{entity_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/draft/{kind}/{entity_id}", status_code=status.HTTP_204_NO_CONTENT, responses=errors(412, 428))
 async def delete_draft_entity(kind: DraftKind, entity_id: str, service: DraftServiceDep, if_match: IfMatch = None):
     """
     Removes it from the DRAFT; publishing then RETIRES it in the catalog
@@ -244,7 +252,7 @@ async def read_audit_log(
     entity_id: Annotated[str | None, Query(alias="entityId", max_length=100)] = None,
     actor_id: Annotated[uuid.UUID | None, Query(alias="actorId")] = None,
     action: AuditAction | None = None,
-    before: Annotated[int | None, Query(ge=1, description="Only entries older than this id (paging).")] = None,
+    before: Annotated[int | None, Query(ge=1, le=BIGINT_MAX, description="Only entries older than this id (paging).")] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = AUDIT_PAGE_SIZE,
 ):
     """ADMIN. Newest first. "Who changed android-room?": ?entityKind=topic&entityId=android-room."""
@@ -253,3 +261,19 @@ async def read_audit_log(
     for row in rows:
         items.append(AuditEntryResponse.model_validate(row))
     return AuditPage(items=items, next_before=next_before)
+
+
+# -------------------------------------------------------------------- stats
+
+
+@router.get("/stats/activity", response_model=ActivityStatsResponse)
+async def read_activity_stats(
+    db: DbSession,
+    user: EditorUser,
+    days: Annotated[int, Query(ge=1, le=MAX_DAYS)] = 30,
+):
+    """
+    EDITOR. Learning across all learners for the last `days` days (learners'
+    own calendar days), every day listed. app/services/activity_stats.py.
+    """
+    return await activity_stats(db, clock.utc_now().date(), days)

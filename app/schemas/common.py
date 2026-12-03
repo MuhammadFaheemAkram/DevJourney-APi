@@ -19,7 +19,7 @@ from datetime import UTC, datetime
 from typing import Annotated
 from zoneinfo import available_timezones
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, PlainSerializer, StringConstraints
+from pydantic import AfterValidator, AwareDatetime, BaseModel, BeforeValidator, ConfigDict, PlainSerializer, StringConstraints
 from pydantic.alias_generators import to_camel
 
 
@@ -51,6 +51,34 @@ def _as_utc_z(value: datetime) -> str:
 # parsers handle them (java.time.Instant.parse; ISO8601FormatStyle with
 # fractional seconds on iOS), and microseconds would be noise for a phone.
 UtcDateTime = Annotated[datetime, PlainSerializer(_as_utc_z, return_type=str)]
+
+
+# In: an ISO-8601 instant WITH its offset ("2026-12-03T09:00:00Z" or
+# "...+05:00"), and nothing else.
+# Pydantic on its own also reads a NUMBER as Unix time: {"occurredAt": 0}
+# became 1970-01-01, and 1764766800000 (milliseconds, Java's
+# System.currentTimeMillis()) was quietly guessed to be milliseconds. A phone
+# that sends a number has a bug; better a 422 the developer sees today than
+# a progress event from 1970 (Phase 8: found by Schemathesis, which sends
+# whatever the schema does NOT allow).
+def _looks_like_a_number(text: str) -> bool:
+    # float() knows every spelling Pydantic would take as Unix time: "0.5",
+    # "1764766800", "7.5e-238" (a regex missed that one; Schemathesis didn't).
+    try:
+        float(text)
+    except ValueError:
+        return False
+    return True
+
+
+def _refuse_numbers(value: object) -> object:
+    # bool is an int in Python: True would be 1970-01-01T00:00:01Z.
+    if isinstance(value, int | float) or (isinstance(value, str) and _looks_like_a_number(value)):
+        raise ValueError('Use an ISO-8601 date-time with its offset, e.g. "2026-12-03T09:00:00Z"')
+    return value
+
+
+ClientDateTime = Annotated[AwareDatetime, BeforeValidator(_refuse_numbers)]
 
 
 # Loaded once: the set of IANA names this Python knows ("Asia/Karachi", ...).

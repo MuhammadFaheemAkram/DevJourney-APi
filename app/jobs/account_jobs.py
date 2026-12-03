@@ -50,9 +50,16 @@ BATCH = 5000
 RETRY_AFTER = timedelta(minutes=10)
 
 BATCHED_DELETES = {
-    "learning events": "DELETE FROM learning_events WHERE id IN "
-    "(SELECT id FROM learning_events WHERE user_id = :user_id LIMIT :batch)",
-    "notes": "DELETE FROM notes WHERE id IN (SELECT id FROM notes WHERE user_id = :user_id LIMIT :batch)",
+    # Phase 8: `user_id = :user_id` is written TWICE on purpose. Without it on
+    # the outer DELETE, the planner matched the 5,000 ids against the whole
+    # table (at 2M events: a hash join over a sequential scan of every
+    # month). With it, the rows are first narrowed by the (user_id, ...)
+    # index. Measured at 50M events (docs/PHASE_8_SUMMARY.md): 879 ms -> 42 ms
+    # per batch, and the plain, unpartitioned table's old query took 875 ms.
+    "learning events": "DELETE FROM learning_events WHERE user_id = :user_id AND (id, local_date) IN "
+    "(SELECT id, local_date FROM learning_events WHERE user_id = :user_id LIMIT :batch)",
+    "notes": "DELETE FROM notes WHERE user_id = :user_id AND id IN "
+    "(SELECT id FROM notes WHERE user_id = :user_id LIMIT :batch)",
 }
 
 

@@ -31,6 +31,8 @@ from typing import Annotated
 from fastapi import APIRouter, Query, Request, Response
 
 from app.api.deps import CatalogServiceDep
+from app.api.openapi_errors import errors
+from app.api.params import BIGINT_MAX
 from app.core.http_cache import (
     catalog_cache_headers,
     catalog_changes_etag,
@@ -75,11 +77,11 @@ async def read_catalog(request: Request, service: CatalogServiceDep):
     )
 
 
-@router.get("/catalog/changes", response_model=CatalogChangesResponse, responses=NOT_MODIFIED)
+@router.get("/catalog/changes", response_model=CatalogChangesResponse, responses={**NOT_MODIFIED, **errors(409)})
 async def read_catalog_changes(
     request: Request,
     service: CatalogServiceDep,
-    since: Annotated[int, Query(ge=0, description="The release you have (0 = nothing yet: everything).")],
+    since: Annotated[int, Query(ge=0, le=BIGINT_MAX, description="The release you have (0 = nothing yet: everything).")],
 ):
     """
     What changed after release `since`: rows to insert or replace, ids to

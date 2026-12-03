@@ -4,7 +4,7 @@ JSON shapes for the learner's own data (Phase 2, all under /api/v1/me).
 WRITES CARRY THE CLIENT'S TIME
 Every write says WHEN it happened on the phone (`occurredAt` / `updatedAt`),
 as ISO-8601 WITH an offset or Z ("2026-12-03T09:15:00Z"). A time without a
-zone is refused: "09:15" in which country? (AwareDatetime does that check.)
+zone is refused: "09:15" in which country? (ClientDateTime does that check.)
 What the server does with that time: app/domain/client_time.py.
 
 WRITES ARE IDEMPOTENT
@@ -16,12 +16,12 @@ outbox can retry after a timeout without double counting.
 import uuid
 from typing import Annotated
 
-from pydantic import AwareDatetime, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import ConfigDict, Field, StringConstraints, field_validator
 
 from app.models.enums import ChallengeStatus, TopicState
 from app.models.learning import NOTE_TITLE_LENGTH
 from app.schemas.catalog import RoadmapSummary, TopicResponse
-from app.schemas.common import CamelModel, UtcDateTime
+from app.schemas.common import CamelModel, ClientDateTime, UtcDateTime
 
 NOTE_CONTENT_LENGTH = 20_000
 SOLUTION_NOTES_LENGTH = 20_000
@@ -43,13 +43,13 @@ class TopicProgressUpdate(StrictModel):
     """PUT /me/progress/topics/{topicId}: `{"completed": true, "occurredAt": "2026-12-03T09:15:00Z"}`."""
 
     completed: bool
-    occurred_at: AwareDatetime
+    occurred_at: ClientDateTime
 
 
 class TopicProgressItem(StrictModel):
     topic_id: TopicId
     completed: bool
-    occurred_at: AwareDatetime
+    occurred_at: ClientDateTime
 
 
 class TopicProgressBatch(StrictModel):
@@ -90,7 +90,7 @@ class ChallengeAttemptUpdate(StrictModel):
 
     status: ChallengeStatus
     solution_notes: str | None = Field(default=None, max_length=SOLUTION_NOTES_LENGTH)
-    occurred_at: AwareDatetime
+    occurred_at: ClientDateTime
 
 
 class ChallengeAttemptResponse(CamelModel):
@@ -145,8 +145,8 @@ class NoteWrite(StrictModel):
     title: NoteTitle
     content: str = Field(max_length=NOTE_CONTENT_LENGTH)
     topic_id: TopicId | None = None
-    created_at: AwareDatetime | None = None
-    updated_at: AwareDatetime
+    created_at: ClientDateTime | None = None
+    updated_at: ClientDateTime
 
 
 class NoteResponse(CamelModel):

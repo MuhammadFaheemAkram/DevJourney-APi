@@ -14,6 +14,7 @@ from fastapi import APIRouter, Query, Request, Response, status
 from fastapi.responses import FileResponse
 
 from app.api.deps import DbSession, ExportServiceDep
+from app.api.openapi_errors import errors
 from app.core import clock
 from app.schemas.exports import ExportResponse
 from app.services.export_service import open_download, to_response
@@ -21,7 +22,7 @@ from app.services.export_service import open_download, to_response
 router = APIRouter(tags=["Exports"])
 
 
-@router.post("/me/exports", response_model=ExportResponse, status_code=status.HTTP_202_ACCEPTED)
+@router.post("/me/exports", response_model=ExportResponse, status_code=status.HTTP_202_ACCEPTED, responses=errors(429))
 async def start_export(request: Request, response: Response, service: ExportServiceDep):
     """
     202 Accepted: "I've started it" (not "it's done"). Poll the Location
@@ -49,12 +50,18 @@ async def read_export(export_id: uuid.UUID, request: Request, service: ExportSer
     return to_response(export, str(request.base_url), clock.utc_now())
 
 
-@router.get("/exports/{export_id}/download", response_class=FileResponse)
+@router.get(
+    "/exports/{export_id}/download",
+    response_class=FileResponse,
+    responses={200: {"content": {"application/zip": {}}, "description": "The ZIP."}, **errors(403, 410)},
+)
 async def download_export(
     export_id: uuid.UUID,
     db: DbSession,
     expires: int = Query(),
-    signature: str = Query(min_length=64, max_length=64),
+    # 64 lowercase hex digits, like sign() makes. Checked here, so the HMAC
+    # comparison only ever sees ASCII (Phase 8: a non-ASCII signature was a 500).
+    signature: str = Query(pattern="^[0-9a-f]{64}$"),
 ):
     """
     **403** the link was changed or made up · **410 GONE** the link (15

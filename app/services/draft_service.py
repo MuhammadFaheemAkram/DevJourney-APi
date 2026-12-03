@@ -436,6 +436,10 @@ class DraftService:
         if_none_match: str | None,
     ) -> tuple[DraftEntity, bool]:
         """Create or update one entity. Returns (entity, created)."""
+        # The fields FIRST, before the lock and the ETag: a malformed request
+        # is a 422 whatever the If-Match says (RFC 9110 13.2.1: preconditions
+        # are checked only for a request that would otherwise succeed).
+        data = self._check_fields(kind, entity_id, write.data)
         await take_publish_lock(self.db)
         workspace = await ensure_draft(self.db)
         # populate_existing: re-read the row NOW, under the lock, not a copy
@@ -460,7 +464,6 @@ class DraftService:
                 "Send If-Match with the ETag you loaded (update), or If-None-Match: * (create)."
             )
 
-        data = self._check_fields(kind, entity_id, write.data)
         await self._check_parent(kind, write.parent_id)
         if kind == DraftKind.TOPIC:
             await self._check_prerequisites(entity_id, data.get("prerequisites", []))

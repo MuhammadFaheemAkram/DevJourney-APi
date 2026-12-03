@@ -10,11 +10,11 @@ The learning graph's JSON shapes for ONE learner (Phase 5):
 from datetime import date
 from enum import StrEnum
 
-from pydantic import AwareDatetime, Field
+from pydantic import Field
 
 from app.models.enums import Difficulty, ReviewResult, TopicState
 from app.schemas.catalog import TopicRef
-from app.schemas.common import CamelModel, UtcDateTime
+from app.schemas.common import CamelModel, ClientDateTime, UtcDateTime
 from app.schemas.insights import RecommendedTopic
 from app.schemas.learning import StrictModel
 
@@ -84,7 +84,7 @@ class ReviewWrite(StrictModel):
     """POST /me/reviews/{topicId}."""
 
     result: ReviewResult
-    occurred_at: AwareDatetime = Field(description="When the learner reviewed it, on the phone (the outbox may send it later).")
+    occurred_at: ClientDateTime = Field(description="When the learner reviewed it, on the phone (the outbox may send it later).")
 
 
 class TopicReviewResponse(CamelModel):

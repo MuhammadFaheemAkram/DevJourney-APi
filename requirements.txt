@@ -44,3 +44,10 @@ arq==0.28.0
 # official Admin SDK: OAuth with the service-account key, the FCM v1 message
 # format (Android + APNs options), typed errors and send_each_async.
 firebase-admin==7.8.0
+
+# Phase 8: OpenTelemetry tracing (app/core/tracing.py), sent to Jaeger over OTLP/HTTP.
+opentelemetry-sdk==1.45.3
+opentelemetry-exporter-otlp-proto-http==1.45.3
+opentelemetry-instrumentation-fastapi==0.66b3
+opentelemetry-instrumentation-sqlalchemy==0.66b3
+opentelemetry-instrumentation-redis==0.66b3

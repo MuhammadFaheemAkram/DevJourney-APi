@@ -47,17 +47,24 @@ class SettingsUpdate(CamelModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    time_zone: TimeZoneName | None = Field(default=None, examples=["Asia/Karachi"])
-    reminder_enabled: bool | None = None
-    reminder_time: HH_MM | None = Field(default=None, examples=["20:30"])
+    # OPTIONAL BUT NEVER NULL (Phase 8): the type has no "| None", so the
+    # schema says "boolean" (not "boolean or null"), and the default None
+    # only means "not sent". Before, /openapi.json promised null was fine,
+    # and Schemathesis showed the API refusing it.
+    time_zone: TimeZoneName = Field(default=None, examples=["Asia/Karachi"])
+    reminder_enabled: bool = Field(default=None)
+    reminder_time: HH_MM = Field(default=None, examples=["20:30"])
     selected_roadmap_id: str | None = Field(default=None, max_length=60, examples=["android"])
-    streak_reminder_enabled: bool | None = None
-    weekly_digest_enabled: bool | None = None
+    streak_reminder_enabled: bool = Field(default=None)
+    weekly_digest_enabled: bool = Field(default=None)
 
-    @field_validator("time_zone", "reminder_enabled", "reminder_time", "streak_reminder_enabled", "weekly_digest_enabled")
+    @field_validator(
+        "time_zone", "reminder_enabled", "reminder_time", "streak_reminder_enabled", "weekly_digest_enabled", mode="before"
+    )
     @classmethod
     def not_null_when_sent(cls, value):
-        # Runs only for fields that were sent. Sent as null -> refuse.
+        # Runs only for fields that were sent. Sent as null -> refuse, with
+        # a clearer message than "Input should be a valid boolean".
         if value is None:
             raise ValueError("can't be null; leave the field out to keep its value")
         return value

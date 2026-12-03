@@ -12,6 +12,7 @@ timeZone); the server moves the schedule whenever they change.
 from fastapi import APIRouter
 
 from app.api.deps import ReminderServiceDep
+from app.api.openapi_errors import errors
 from app.schemas.reminders import RemindersResponse, TestPushResponse
 
 router = APIRouter(prefix="/me/reminders", tags=["Reminders"])
@@ -27,7 +28,7 @@ async def read_reminders(service: ReminderServiceDep):
     return await service.overview()
 
 
-@router.post("/test", response_model=TestPushResponse)
+@router.post("/test", response_model=TestPushResponse, responses=errors(429))
 async def send_test_push(service: ReminderServiceDep):
     """
     Sends "Notifications work" to every device of yours with a push token,

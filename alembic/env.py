@@ -21,6 +21,7 @@ Customized parts are marked "CUSTOMIZED".
 """
 
 import asyncio
+import re
 from logging.config import fileConfig
 
 from sqlalchemy import pool
@@ -57,12 +58,27 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 
+# CUSTOMIZED (Phase 8): learning_events' monthly partitions
+# (learning_events_y2026m12, ..., learning_events_default) are real tables
+# in the database but not models: the worker creates them
+# (app/services/event_partitions.py). Without this filter, --autogenerate
+# would see "tables that aren't in the models" and write DROP TABLEs for them.
+PARTITION_NAME = re.compile(r"^learning_events_(y\d{4}m\d{2}|default)$")
+
+
+def include_object(obj, name, type_, reflected, compare_to) -> bool:
+    if type_ == "table" and name is not None and PARTITION_NAME.match(name):
+        return False
+    return True
+
+
 def do_run_migrations(connection: Connection) -> None:
     """Plain SYNC code: called through connection.run_sync() below."""
     context.configure(
         connection=connection,
         target_metadata=target_metadata,
         compare_type=True,  # CUSTOMIZED: also detect column TYPE changes
+        include_object=include_object,  # CUSTOMIZED (Phase 8): skip the partitions
     )
     with context.begin_transaction():
         context.run_migrations()

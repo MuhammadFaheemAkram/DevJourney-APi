@@ -23,16 +23,26 @@ The codes:
 
 WHY SPECIFIC CODES? The phone shouldn't parse English text to know which
 field to mark red. `code` is the contract; `detail` is for people.
+
+Phase 8 (found by fuzzing, docs/PHASE_8_SUMMARY.md):
+  - the shape is DOCUMENTED in /openapi.json (app/api/openapi_errors.py),
+    so a client generated from the schema can parse every error;
+  - text with a NUL character (\u0000) is a 422, not a 500: PostgreSQL's
+    text type can't store it, so the database's refusal is turned into a
+    validation error for ANY field (body, query, path);
+  - a 405 lists ALL the methods of that path in `Allow`.
 """
 
 import logging
+import re
 
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.routing import compile_path
 
 from app.core.logging import request_id_var
 
@@ -199,6 +209,42 @@ def describe_validation_errors(error: RequestValidationError) -> list[dict]:
     return results
 
 
+# PostgreSQL's "this text can't be stored": 22021 (invalid byte sequence, e.g.
+# 0x00) and 22P05 (untranslatable character).
+TEXT_ENCODING_SQLSTATES = {"22021", "22P05"}
+
+
+def _driver_sqlstate(error: DBAPIError) -> str | None:
+    """asyncpg's own exception (it has .sqlstate) is the __cause__ of SQLAlchemy's wrapper."""
+    return getattr(getattr(error.orig, "__cause__", None), "sqlstate", None)
+
+
+_path_methods: list[tuple[re.Pattern, set[str]]] | None = None
+
+
+def allowed_methods(request: Request) -> list[str]:
+    """
+    Every method some route accepts for this path (for the Allow header of a
+    405). Read from the app's OpenAPI schema: the public, stable list of
+    "path template -> methods" (FastAPI's router internals change between
+    versions). Built once, on the first 405.
+    """
+    global _path_methods
+    if _path_methods is None:
+        _path_methods = []
+        for template, operations in request.app.openapi()["paths"].items():
+            regex, _, _ = compile_path(template)
+            methods = {method.upper() for method in operations}
+            if "GET" in methods:
+                methods.add("HEAD")  # Starlette answers HEAD for every GET
+            _path_methods.append((regex, methods))
+    allowed = set()
+    for regex, methods in _path_methods:
+        if regex.match(request.url.path):
+            allowed.update(methods)
+    return sorted(allowed)
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     """Attach the handlers to the app (called once from main.py)."""
 
@@ -218,13 +264,34 @@ def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(StarletteHTTPException)
     async def handle_http_error(request: Request, error: StarletteHTTPException) -> JSONResponse:
         code = CODES_BY_STATUS.get(error.status_code, "HTTP_ERROR")
-        return error_response(error.status_code, code, str(error.detail), headers=error.headers)
+        headers = dict(error.headers or {})
+        if error.status_code == status.HTTP_405_METHOD_NOT_ALLOWED:
+            # Starlette fills Allow from the FIRST route matching the path;
+            # GET /me and PATCH /me are two routes, so it said "Allow: GET".
+            headers["Allow"] = ", ".join(allowed_methods(request))
+        return error_response(error.status_code, code, str(error.detail), headers=headers)
 
     @app.exception_handler(IntegrityError)
     async def handle_integrity_error(request: Request, error: IntegrityError) -> JSONResponse:
         # Safety net: the DATABASE rejected the write (unique / foreign key / check rule).
         logger.warning("Database constraint rejected a write: %s", error.orig)
         return error_response(status.HTTP_409_CONFLICT, "CONFLICT", "The request conflicts with existing data.")
+
+    @app.exception_handler(DBAPIError)
+    async def handle_database_error(request: Request, error: DBAPIError) -> JSONResponse:
+        if getattr(error.orig, "sqlstate", None) in TEXT_ENCODING_SQLSTATES or _driver_sqlstate(error) in TEXT_ENCODING_SQLSTATES:
+            return error_response(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "VALIDATION_ERROR",
+                "Text can't contain the NUL character (\\u0000).",
+            )
+        # Anything else is a bug: same answer as the catch-all below.
+        logger.exception("Database error on %s %s", request.method, request.url.path)
+        return error_response(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            "INTERNAL_ERROR",
+            "Something went wrong on our side. Please try again later.",
+        )
 
     @app.exception_handler(PoolTimeoutError)
     async def handle_pool_timeout(request: Request, error: PoolTimeoutError) -> JSONResponse:

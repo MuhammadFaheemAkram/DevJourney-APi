@@ -18,6 +18,7 @@ from fastapi import APIRouter, Depends, Request, status
 from fastapi.security import OAuth2PasswordRequestForm
 
 from app.api.deps import AuthServiceDep, InstallationId
+from app.api.openapi_errors import errors
 from app.schemas import MeResponse, RefreshRequest, TokenResponse, UserRegister
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
@@ -27,7 +28,7 @@ def client_ip_of(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-@router.post("/register", response_model=MeResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/register", response_model=MeResponse, status_code=status.HTTP_201_CREATED, responses=errors(409, 429))
 async def register(user_in: UserRegister, request: Request, service: AuthServiceDep):
     """
     Create an account: name, email and password.
@@ -37,7 +38,7 @@ async def register(user_in: UserRegister, request: Request, service: AuthService
     return await service.register(user_in, client_ip_of(request))
 
 
-@router.post("/login", response_model=TokenResponse)
+@router.post("/login", response_model=TokenResponse, responses=errors(401, 429))
 async def login(
     form: Annotated[OAuth2PasswordRequestForm, Depends()],
     request: Request,
@@ -62,7 +63,7 @@ async def login(
     )
 
 
-@router.post("/refresh", response_model=TokenResponse)
+@router.post("/refresh", response_model=TokenResponse, responses=errors(401))
 async def refresh_tokens(body: RefreshRequest, service: AuthServiceDep):
     """
     New access token AND new refresh token; the old refresh token stops working.

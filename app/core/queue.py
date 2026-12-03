@@ -27,6 +27,7 @@ from arq.connections import ArqRedis, RedisSettings
 from redis.exceptions import RedisError
 
 from app.core.config import settings
+from app.core.tracing import current_trace_context
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +48,13 @@ async def enqueue(function: str, *args: object, job_id: str, defer_seconds: floa
     try:
         if _queue is None:
             _queue = await create_pool(redis_settings())
-        await _queue.enqueue_job(function, *args, _job_id=job_id, _defer_by=defer_seconds or None)
+        # Phase 8: the request's trace travels with the job (app/core/tracing.py);
+        # nothing is added when tracing is off.
+        trace_kwargs = {}
+        trace_context = current_trace_context()
+        if trace_context:
+            trace_kwargs["trace_context"] = trace_context
+        await _queue.enqueue_job(function, *args, _job_id=job_id, _defer_by=defer_seconds or None, **trace_kwargs)
         return True
     except (RedisError, OSError) as error:
         logger.warning("Could not enqueue %s (%s); a sweeper will pick it up", job_id, type(error).__name__)

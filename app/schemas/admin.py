@@ -4,9 +4,10 @@ See app/services/draft_service.py and app/services/review_service.py.
 """
 
 import uuid
+from datetime import date
 from typing import Annotated, Any
 
-from pydantic import ConfigDict, Field, StringConstraints
+from pydantic import ConfigDict, Field, StrictInt, StringConstraints
 
 from app.models.enums import AuditAction, DraftKind, ReviewStatus, UserRole
 from app.schemas.common import CamelModel, UtcDateTime
@@ -33,7 +34,9 @@ class DraftEntityWrite(CamelModel):
         description="section -> roadmap, topic -> section, resource -> topic, challenge -> topic or null; "
         "roadmap: null. Changing it MOVES the entity.",
     )
-    position: int | None = Field(
+    # StrictInt: Pydantic would otherwise read `false` as 0 and `true` as 1
+    # (Phase 8, found by Schemathesis). A boolean here is a CMS bug.
+    position: StrictInt | None = Field(
         default=None,
         ge=0,
         le=100_000,
@@ -161,3 +164,20 @@ class AuditEntryResponse(CamelModel):
 class AuditPage(CamelModel):
     items: list[AuditEntryResponse]
     next_before: int | None = Field(description="Pass as ?before= for older entries; null on the last page.")
+
+
+class DayActivityResponse(CamelModel):
+    date: date
+    events: int
+    active_learners: int
+    topics_completed: int
+    challenges_completed: int
+    reviews: int
+
+
+class ActivityStatsResponse(CamelModel):
+    start: date
+    end: date
+    active_learners: int = Field(description="Distinct learners active on ANY day of the range (not the sum of the days).")
+    events: int
+    days: list[DayActivityResponse]
