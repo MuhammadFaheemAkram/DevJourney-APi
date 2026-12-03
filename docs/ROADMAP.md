@@ -203,9 +203,9 @@ All paths sit under `/api/v1`.
   - Retrofit, OkHttp, kotlinx-serialization, `INTERNET`, BuildConfig base URL, and auth ported from ConnectHub Android.
   - Room v2: catalog tables cached by release with delta sync, and user-state tables split from the catalog (migration 1 → 2).
   - An outbox (WorkManager, network constraint) for progress, bookmarks, notes and challenges; batch section complete; the Refresh button becomes a real delta sync.
-- **8B — goals, insights, search, reminders:**
+- **8B — goals, insights, search, reminders:** committed on Android `feature/api-binding` as f551c99 (`docs/PHASE_8B_SUMMARY.md`).
   - Goals screen with create/edit/delete (missing today), a live dashboard and analytics from the server, server search.
-  - Settings synced; real reminder notifications (FCM or a working local worker); export download.
+  - Settings synced; real reminder notifications by FCM push (Firebase project devjourney-db861); export download; account deletion.
 
 ### iOS integration (DevJourney iOS, branch `feature/api-binding`)
 
