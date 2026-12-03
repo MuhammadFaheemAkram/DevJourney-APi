@@ -5,8 +5,13 @@ Base.metadata, which Alembic and the tests need.
 
 from app.models.base import Base
 from app.models.catalog import CatalogRelease, Challenge, Resource, Roadmap, Section, Topic
+from app.models.cms import AuditLogEntry, ContentReview, DraftEntity, DraftWorkspace
 from app.models.device import Device
 from app.models.enums import (
+    AuditAction,
+    DraftKind,
+    ReviewStatus,
+    UserRole,
     ChallengeStatus,
     Difficulty,
     GoalMode,
@@ -31,6 +36,14 @@ from app.models.user import User
 from app.models.user_settings import UserSettings
 
 __all__ = [
+    "AuditAction",
+    "AuditLogEntry",
+    "ContentReview",
+    "DraftEntity",
+    "DraftKind",
+    "DraftWorkspace",
+    "ReviewStatus",
+    "UserRole",
     "Base",
     "CatalogRelease",
     "Challenge",

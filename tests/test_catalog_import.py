@@ -1,7 +1,8 @@
 """
 Publishing content as releases (app/services/catalog_import.py):
   - a release only when the content changed (content hash);
-  - upsert + delete in one transaction;
+  - upsert + RETIRE (never delete) in one transaction (Phase 4);
+  - only rows that really changed get the new release number;
   - the composite foreign key, deferred to COMMIT;
   - the advisory lock: two imports at once never clash.
 """
@@ -71,7 +72,7 @@ async def test_a_changed_title_makes_release_2(db):
     assert room.title == "Room (updated)"
 
 
-async def test_a_removed_topic_is_deleted_with_its_resources(db):
+async def test_a_removed_topic_is_retired_with_its_resources(db):
     await publish()
 
     def remove_room(data):
@@ -80,10 +81,47 @@ async def test_a_removed_topic_is_deleted_with_its_resources(db):
         persistence["topics"].pop(0)
 
     result = await publish(edited(remove_room))
-    assert result.removed["topics"] == 1
-    assert result.removed["resources"] == 1  # res-room-guide went with it
-    assert await db.get(Topic, "android-room") is None
-    assert await count(db, Topic) == 66
+    assert result.retired["topics"] == 1
+    assert result.retired["resources"] == 1  # res-room-guide went with it
+    room = await db.get(Topic, "android-room")
+    assert room is not None  # the row stays: history points at it
+    assert (room.retired_in_release, room.changed_in_release) == (2, 2)
+    guide = await db.get(Resource, "res-room-guide")
+    assert guide.retired_in_release == 2
+    assert await count(db, Topic) == 67
+
+
+async def test_only_real_changes_get_the_new_release_number(db):
+    """A one-word edit stamps ONE row with release 2; the other 134 keep release 1."""
+    await publish()
+
+    def retitle_room(data):
+        roadmap_dict(data, "android")["sections"][3]["topics"][0]["title"] = "Room, the SQLite library"
+
+    result = await publish(edited(retitle_room))
+    assert result.changed_rows == {"roadmaps": 0, "sections": 0, "topics": 1, "resources": 0, "challenges": 0}
+    stamped = await db.scalars(select(Topic.id).where(Topic.changed_in_release == 2))
+    assert list(stamped) == ["android-room"]
+
+
+async def test_a_retired_topic_that_comes_back_is_live_again(db):
+    await publish()
+
+    def remove_room(data):
+        roadmap_dict(data, "android")["sections"][3]["topics"].pop(0)
+
+    await publish(edited(remove_room))
+    result = await publish()  # the real files again: Room is back
+    assert result.release == 3
+    # Room comes back, AND the 9 Android topics after it move back one place:
+    # sort_order is a position in the whole roadmap, so a removal (or an
+    # insert) changes the sort_order of every later topic, and each one is a
+    # real change that a delta must carry.
+    assert result.changed_rows["topics"] == 10
+    stamped = list(await db.scalars(select(Topic.roadmap_id).where(Topic.changed_in_release == 3).distinct()))
+    assert stamped == ["android"]
+    room = await db.get(Topic, "android-room", populate_existing=True)
+    assert (room.retired_in_release, room.changed_in_release) == (None, 3)
 
 
 async def test_moving_a_section_to_another_roadmap(db):

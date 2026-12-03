@@ -35,7 +35,7 @@ from app.core.database import create_db_engine, get_db  # noqa: E402
 from app.core.security import hash_password  # noqa: E402
 from app.domain.content import Content, load_content  # noqa: E402
 from app.main import app  # noqa: E402
-from app.models import Base, User, UserSettings  # noqa: E402
+from app.models import Base, User, UserRole, UserSettings  # noqa: E402
 from app.services.catalog_service import forget_snapshots  # noqa: E402
 
 if settings.test_database_url is None:
@@ -110,7 +110,7 @@ async def clean_tables():
     async with test_engine.begin() as connection:
         await connection.execute(
             text(
-                "TRUNCATE goal_period_counts, goals, learning_events, topic_progress, topic_bookmarks, resource_bookmarks, notes, "
+                "TRUNCATE audit_log, content_reviews, draft_entities, draft_workspace, goal_period_counts, goals, learning_events, topic_progress, topic_bookmarks, resource_bookmarks, notes, "
                 "challenge_attempts, users, user_settings, refresh_tokens, devices, rate_limit_counters, "
                 "catalog_releases, challenges, resources, topics, sections, roadmaps CASCADE"
             )
@@ -141,10 +141,10 @@ async def client():
     app.dependency_overrides.clear()
 
 
-async def create_user(email: str, name: str = "Test User") -> User:
+async def create_user(email: str, name: str = "Test User", role: UserRole = UserRole.LEARNER) -> User:
     """Insert a user AND their settings row directly, with TEST_PASSWORD."""
     async with TestSessionLocal() as session:
-        user = User(email=email, name=name, hashed_password=await shared_password_hash())
+        user = User(email=email, name=name, hashed_password=await shared_password_hash(), role=role)
         session.add(user)
         await session.flush()
         session.add(UserSettings(user_id=user.id))
@@ -183,6 +183,33 @@ async def other_client(client):
     await create_user("omar@example.com", name="Omar Khan")
     tokens = await login(client, "omar@example.com")
     async with make_client(bearer(tokens)) as logged_in:
+        yield logged_in
+
+
+async def role_client(client, email: str, name: str, role: UserRole):
+    await create_user(email, name=name, role=role)
+    tokens = await login(client, email)
+    return make_client(bearer(tokens))
+
+
+@pytest.fixture
+async def editor_client(client):
+    """Ed, an EDITOR (Phase 4)."""
+    async with await role_client(client, "ed@example.com", "Ed Editor", UserRole.EDITOR) as logged_in:
+        yield logged_in
+
+
+@pytest.fixture
+async def admin_client(client):
+    """Ada, an ADMIN."""
+    async with await role_client(client, "ada@example.com", "Ada Admin", UserRole.ADMIN) as logged_in:
+        yield logged_in
+
+
+@pytest.fixture
+async def second_admin_client(client):
+    """Ali, a second ADMIN (four eyes: someone else must approve Ada's submissions)."""
+    async with await role_client(client, "ali@example.com", "Ali Admin", UserRole.ADMIN) as logged_in:
         yield logged_in
 
 

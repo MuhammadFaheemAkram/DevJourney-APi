@@ -59,7 +59,7 @@ async def request_context_middleware(request: Request, call_next) -> Response:
 
 
 # Every path that answers with ONE learner's data (Phase 2).
-PRIVATE_PREFIXES = ("/api/v1/me", "/api/v1/settings", "/api/v1/auth")
+PRIVATE_PREFIXES = ("/api/v1/me", "/api/v1/settings", "/api/v1/auth", "/api/v1/admin")
 
 
 def add_private_cache_header(request: Request, response: Response) -> None:

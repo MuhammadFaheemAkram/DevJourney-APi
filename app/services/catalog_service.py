@@ -42,9 +42,10 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import NotFoundError
+from app.core.exceptions import ConflictError, NotFoundError
 from app.models import CatalogRelease, Challenge, Difficulty, Resource, ResourceType, Roadmap, Section, Topic
 from app.schemas import (
+    CatalogChangesResponse,
     CatalogResponse,
     ChallengeResponse,
     ResourceResponse,
@@ -62,6 +63,16 @@ class CatalogNotPublishedError(NotFoundError):
     """No release yet (a fresh database: run scripts/import_content.py)."""
 
     code = "CATALOG_NOT_PUBLISHED"
+
+
+class CatalogResyncError(ConflictError):
+    """
+    `since` is NEWER than the newest release: the app's copy came from a
+    different database (a reset dev server, a restored backup). A delta
+    can't fix that: download the whole catalog again (GET /catalog).
+    """
+
+    code = "CATALOG_RESYNC"
 
 
 def hours_rounded_up(minutes: int) -> int:
@@ -100,9 +111,15 @@ _snapshots: dict[int, CatalogSnapshot] = {}
 _build_lock = asyncio.Lock()
 
 
+# GET /catalog/changes answers, serialized: {(newest release, since): JSON bytes}.
+# At most one entry per older release, and only for the newest release.
+_changes: dict[tuple[int, int], bytes] = {}
+
+
 def forget_snapshots() -> None:
     """For the tests: start from an empty cache."""
     _snapshots.clear()
+    _changes.clear()
 
 
 class CatalogService:
@@ -137,6 +154,63 @@ class CatalogService:
         await self.db.rollback()
         return cached
 
+    async def changes(self, since: int) -> tuple[int, bytes]:
+        """
+        GET /catalog/changes?since=N: (newest release, the JSON answer).
+
+        Every catalog row carries `changed_in_release` (app/models/catalog.py),
+        so "what changed after release N?" is one indexed query per table:
+
+            WHERE changed_in_release > N
+              retired_in_release IS NULL  -> an UPSERT (new or edited row)
+              otherwise                   -> a REMOVAL (retired after N)
+
+        One REPEATABLE READ transaction, like the snapshot: the release number
+        and the rows come from the same moment. The answer for (newest, N)
+        never changes, so it is built once and kept as bytes.
+        """
+        await self._begin_repeatable_read()
+        release = (await self.newest_release()).number
+        if since > release:
+            await self.db.rollback()
+            raise CatalogResyncError(
+                f"Release {since} does not exist (the newest is {release}). Download GET /catalog again."
+            )
+        cached = _changes.get((release, since))
+        if cached is not None:
+            await self.db.rollback()
+            return release, cached
+
+        upserts = {"roadmaps": [], "sections": [], "topics": [], "resources": [], "challenges": []}
+        removals = {"roadmaps": [], "sections": [], "topics": [], "resources": [], "challenges": []}
+        for name, model in (
+            ("roadmaps", Roadmap),
+            ("sections", Section),
+            ("topics", Topic),
+            ("resources", Resource),
+            ("challenges", Challenge),
+        ):
+            rows = await self.db.scalars(
+                select(model).where(model.changed_in_release > since).order_by(model.sort_order, model.id)
+            )
+            for row in rows:
+                if row.retired_in_release is None:
+                    upserts[name].append(row)
+                else:
+                    removals[name].append(row.id)
+        # Build the answer BEFORE rollback(): rollback expires the loaded rows,
+        # and reading them afterwards would need hidden queries (MissingGreenlet).
+        answer = CatalogChangesResponse.model_validate(
+            {"from_release": since, "release": release, "upserts": upserts, "removals": removals}
+        )
+        await self.db.rollback()
+        body = answer.model_dump_json(by_alias=True).encode("utf-8")
+        for key in list(_changes):
+            if key[0] != release:  # answers for an older newest release are useless now
+                del _changes[key]
+        _changes[(release, since)] = body
+        return release, body
+
     async def _begin_repeatable_read(self) -> None:
         """
         Must run BEFORE the first query of the transaction (the isolation level
@@ -148,11 +222,16 @@ class CatalogService:
     # ------------------------------------------------------------ building
 
     async def _build(self, release: CatalogRelease) -> CatalogSnapshot:
-        roadmap_rows = list(await self.db.scalars(select(Roadmap).order_by(Roadmap.sort_order)))
-        section_rows = list(await self.db.scalars(select(Section).order_by(Section.roadmap_id, Section.sort_order)))
-        topic_rows = list(await self.db.scalars(select(Topic).order_by(Topic.roadmap_id, Topic.sort_order)))
-        resource_rows = list(await self.db.scalars(select(Resource).order_by(Resource.sort_order)))
-        challenge_rows = list(await self.db.scalars(select(Challenge).order_by(Challenge.sort_order)))
+        # Phase 4: RETIRED rows stay in the tables (history points at them)
+        # but are not part of the catalog.
+        def live(model):
+            return select(model).where(model.retired_in_release.is_(None))
+
+        roadmap_rows = list(await self.db.scalars(live(Roadmap).order_by(Roadmap.sort_order)))
+        section_rows = list(await self.db.scalars(live(Section).order_by(Section.roadmap_id, Section.sort_order)))
+        topic_rows = list(await self.db.scalars(live(Topic).order_by(Topic.roadmap_id, Topic.sort_order)))
+        resource_rows = list(await self.db.scalars(live(Resource).order_by(Resource.sort_order)))
+        challenge_rows = list(await self.db.scalars(live(Challenge).order_by(Challenge.sort_order)))
 
         resources = []
         resources_by_topic: dict[str, list[ResourceResponse]] = {}

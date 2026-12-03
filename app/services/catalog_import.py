@@ -2,14 +2,16 @@
 PUBLISHING the content files as a catalog release.
 
     content/*.yaml --load_content()--> Content --import_content()--> tables + release N
+    CMS draft      --assemble------->  Content --publish_content()-> (same)
 
-Called by scripts/import_content.py (and by the tests). One import is ONE
-transaction:
+Called by scripts/import_content.py, by the CMS publish (Phase 4) and by
+the tests. One publish is ONE transaction:
 
-    1. take the publishing lock (one import at a time)
+    1. take the publishing lock (one publish at a time)
     2. compare the content hash with the newest release: same -> stop, no release
-    3. upsert every roadmap, section, topic, resource and challenge
-    4. delete the rows that are no longer in the files
+    3. upsert every roadmap, section, topic, resource and challenge,
+       stamping the rows that really changed with the new release number
+    4. RETIRE the rows that are no longer in the content (never delete)
     5. write the release row (number = newest + 1)
     6. COMMIT
 
@@ -42,39 +44,46 @@ section first and its topics a moment later. Checked after EACH statement,
 the foreign key would fail in between. It is DEFERRABLE INITIALLY DEFERRED,
 so PostgreSQL checks it at COMMIT, when both sides agree again.
 
-DELETING (Phase 1-3) vs RETIRING (Phase 4)
-------------------------------------------
-A topic removed from the files is deleted, UNLESS learners have history on
-it: progress, learning events, notes (or, for a challenge, attempts). Then
-the import stops BEFORE deleting anything and names the topics, and the
-editor puts them back. The foreign keys are RESTRICT (app/models/learning.py),
-so the database would refuse anyway; checking first turns a cryptic
-IntegrityError into a message a person can act on. Bookmarks don't block:
-they CASCADE away with the topic.
-Phase 4 adds RETIRING: the topic leaves the catalog, but its row stays for
-the history, so removing a topic never needs to be refused.
+RETIRING, NOT DELETING (Phase 4)
+--------------------------------
+A topic removed from the content is never deleted: it is RETIRED
+(retired_in_release = N). It leaves the catalog, the snapshot and every
+percentage, but its row stays, so learners' progress, notes and history
+still point at something real (the RESTRICT foreign keys of
+app/models/learning.py never fire). Bookmarks on retired topics and
+resources ARE deleted, in the same transaction: a bookmark is a pointer to
+"something I want to open", and a retired thing can't be opened.
+If editors bring the id back, the upsert un-retires it.
+(Phases 1-3 deleted, and refused the import when learners had history.)
+
+ONLY REAL CHANGES COUNT
+-----------------------
+Every row remembers the release that last changed it (changed_in_release).
+The upsert only updates a row whose values really differ:
+
+    INSERT ... ON CONFLICT (id) DO UPDATE SET ..., changed_in_release = N
+    WHERE (topics.title, topics.estimated_minutes, ...) differ from the new values
+
+so a release that fixes one typo marks exactly ONE row as changed, and
+GET /catalog/changes?since=N-1 sends that one row (app/services/catalog_service.py).
+
+WHO CALLS WHAT
+    publish_content()   the work, inside the CALLER's transaction (no commit):
+                        the CMS publish (app/services/review_service.py) adds
+                        its review and audit rows to the same transaction
+    import_content()    publish_content() + COMMIT: the tests and older callers
 """
 
 import logging
+import uuid
 from dataclasses import dataclass, field
 
-from sqlalchemy import delete, exists, select, text
+from sqlalchemy import delete, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain.content import Content, ContentError
-from app.models import (
-    CatalogRelease,
-    Challenge,
-    ChallengeAttempt,
-    LearningEvent,
-    Note,
-    Resource,
-    Roadmap,
-    Section,
-    Topic,
-    TopicProgress,
-)
+from app.domain.content import Content
+from app.models import CatalogRelease, Challenge, Resource, ResourceBookmark, Roadmap, Section, Topic, TopicBookmark
 
 logger = logging.getLogger(__name__)
 
@@ -87,7 +96,8 @@ class ImportResult:
     changed: bool
     release: int | None  # the new release, or the current one when nothing changed
     counts: dict[str, int] = field(default_factory=dict)
-    removed: dict[str, int] = field(default_factory=dict)
+    changed_rows: dict[str, int] = field(default_factory=dict)  # created, edited, moved or un-retired
+    retired: dict[str, int] = field(default_factory=dict)  # left the catalog in this release
 
 
 def _rows(content: Content) -> dict[str, list[dict]]:
@@ -162,108 +172,222 @@ def _rows(content: Content) -> dict[str, list[dict]]:
     }
 
 
-async def _upsert(db: AsyncSession, model, rows: list[dict]) -> None:
+# The five tables in the order rows must be WRITTEN (parents before children).
+TABLES = (
+    ("roadmaps", Roadmap),
+    ("sections", Section),
+    ("topics", Topic),
+    ("resources", Resource),
+    ("challenges", Challenge),
+)
+
+
+async def _upsert(db: AsyncSession, model, rows: list[dict], release: int) -> int:
     """
-    INSERT ... ON CONFLICT (id) DO UPDATE SET every column = the new value.
-    One statement per table: new rows are inserted, existing ones updated.
-    `excluded` is PostgreSQL's name for "the row I tried to insert".
+    INSERT ... ON CONFLICT (id) DO UPDATE, but only for rows that really
+    changed (or come back from retirement). Returns how many rows were
+    inserted or updated. `excluded` is PostgreSQL's name for "the row I
+    tried to insert".
     """
     if not rows:
-        return
-    statement = insert(model).values(rows)
-    new_values = {}
+        return 0
+    values = []
+    for row in rows:
+        values.append({**row, "changed_in_release": release, "retired_in_release": None})
+    statement = insert(model).values(values)
+
+    new_values = {"changed_in_release": release, "retired_in_release": None}
+    differences = [model.retired_in_release.is_not(None)]  # coming back counts as a change
     for column_name in rows[0]:
-        if column_name != "id":
-            new_values[column_name] = statement.excluded[column_name]
-    statement = statement.on_conflict_do_update(index_elements=["id"], set_=new_values)
-    await db.execute(statement)
+        if column_name == "id":
+            continue
+        new_values[column_name] = statement.excluded[column_name]
+        column = getattr(model, column_name)
+        # IS DISTINCT FROM: like !=, but NULL vs 'x' is "different" (!= would say NULL).
+        differences.append(column.is_distinct_from(statement.excluded[column_name]))
+
+    statement = statement.on_conflict_do_update(index_elements=["id"], set_=new_values, where=or_(*differences))
+    result = await db.execute(statement)
+    return result.rowcount  # skipped (unchanged) rows don't count
 
 
-async def _delete_missing(db: AsyncSession, model, keep_ids: list[str]) -> int:
-    result = await db.execute(delete(model).where(model.id.not_in(keep_ids)))
+async def _retire_missing(db: AsyncSession, model, keep_ids: list[str], release: int) -> int:
+    """Rows that are live but no longer in the content leave the catalog in this release."""
+    result = await db.execute(
+        update(model)
+        .where(model.id.not_in(keep_ids), model.retired_in_release.is_(None))
+        .values(retired_in_release=release, changed_in_release=release)
+    )
     return result.rowcount
 
 
-async def _history_problems(db: AsyncSession, keep_topics: list[str], keep_challenges: list[str]) -> list[str]:
-    """Topics / challenges missing from the files that learners have history on (one message each)."""
-    problems = []
-    topic_used = (
-        exists().where(TopicProgress.topic_id == Topic.id)
-        | exists().where(LearningEvent.topic_id == Topic.id)
-        | exists().where(Note.topic_id == Topic.id)
-    )
-    used_topics = await db.scalars(
-        select(Topic.id).where(Topic.id.not_in(keep_topics), topic_used).order_by(Topic.id)
-    )
-    for topic_id in used_topics:
-        problems.append(
-            f"topic '{topic_id}' was removed from the files, but learners have progress or notes on it; "
-            "put it back (retiring topics arrives in Phase 4)"
-        )
-
-    challenge_used = exists().where(ChallengeAttempt.challenge_id == Challenge.id) | exists().where(
-        LearningEvent.challenge_id == Challenge.id
-    )
-    used_challenges = await db.scalars(
-        select(Challenge.id).where(Challenge.id.not_in(keep_challenges), challenge_used).order_by(Challenge.id)
-    )
-    for challenge_id in used_challenges:
-        problems.append(f"challenge '{challenge_id}' was removed from the files, but learners have attempts on it; put it back")
-    return problems
+async def _forget_bookmarks_of_retired(db: AsyncSession, release: int) -> None:
+    retired_topics = select(Topic.id).where(Topic.retired_in_release == release)
+    await db.execute(delete(TopicBookmark).where(TopicBookmark.topic_id.in_(retired_topics)))
+    retired_resources = select(Resource.id).where(Resource.retired_in_release == release)
+    await db.execute(delete(ResourceBookmark).where(ResourceBookmark.resource_id.in_(retired_resources)))
 
 
-async def import_content(db: AsyncSession, content: Content, note: str | None = None) -> ImportResult:
-    """Publish `content` as the next release (or do nothing if it is unchanged). Commits."""
+async def _keep_retired_topics_with_their_section(db: AsyncSession) -> None:
+    """
+    A retired topic still points at its section, and topics.(section_id,
+    roadmap_id) must match the section (a deferred foreign key). If editors
+    MOVE that section to another roadmap, the live topics move with it (the
+    upsert), and this moves the retired ones too, so the check at COMMIT passes.
+    """
+    await db.execute(
+        update(Topic)
+        .where(Topic.section_id == Section.id, Topic.roadmap_id != Section.roadmap_id)
+        .values(roadmap_id=Section.roadmap_id)
+    )
+
+
+async def newest_release(db: AsyncSession) -> CatalogRelease | None:
+    return (await db.scalars(select(CatalogRelease).order_by(CatalogRelease.number.desc()).limit(1))).first()
+
+
+async def take_publish_lock(db: AsyncSession) -> None:
+    """
+    THE CATALOG LOCK. Every write to the catalog AND to the CMS draft takes
+    it first (app/services/draft_service.py), always in that order, so
+    publishes and draft edits run one at a time and can never deadlock.
+    Held until COMMIT / ROLLBACK.
+    """
     await db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": PUBLISH_LOCK_KEY})
 
-    newest = (
-        await db.scalars(select(CatalogRelease).order_by(CatalogRelease.number.desc()).limit(1))
-    ).first()
+
+async def publish_content(
+    db: AsyncSession, content: Content, note: str | None = None, published_by: uuid.UUID | None = None
+) -> ImportResult:
+    """
+    Publish `content` as the next release INSIDE the caller's transaction
+    (no commit). Unchanged content (same hash) publishes nothing.
+    """
+    await take_publish_lock(db)
+
+    newest = await newest_release(db)
     content_hash = content.content_hash()
     if newest is not None and newest.content_hash == content_hash:
-        # Read the number BEFORE rollback(): rollback expires every loaded
-        # object, and reading an expired attribute would need a hidden query,
-        # which async code can't run (MissingGreenlet; ConnectHub's lesson).
-        current = newest.number
-        await db.rollback()  # releases the lock; nothing to publish
-        return ImportResult(changed=False, release=current, counts=content.counts())
+        return ImportResult(changed=False, release=newest.number, counts=content.counts())
 
+    # The number comes FIRST now: every changed row is stamped with it.
+    number = 1 if newest is None else newest.number + 1
     rows = _rows(content)
-    # Parents before children, so every foreign key finds its row.
-    await _upsert(db, Roadmap, rows["roadmaps"])
-    await _upsert(db, Section, rows["sections"])
-    await _upsert(db, Topic, rows["topics"])
-    await _upsert(db, Resource, rows["resources"])
-    await _upsert(db, Challenge, rows["challenges"])
 
-    # Before deleting anything: would it erase a learner's history?
-    keep_topics = []
-    for row in rows["topics"]:
-        keep_topics.append(row["id"])
-    keep_challenges = []
-    for row in rows["challenges"]:
-        keep_challenges.append(row["id"])
-    problems = await _history_problems(db, keep_topics, keep_challenges)
-    if problems:
-        await db.rollback()  # nothing was published
-        raise ContentError(problems)
+    changed_rows = {}
+    for name, model in TABLES:  # parents before children, so every foreign key finds its row
+        changed_rows[name] = await _upsert(db, model, rows[name], number)
 
-    # Children before parents when deleting (a topic can't go while its resources point at it).
-    removed = {}
-    for name, model in (
-        ("challenges", Challenge),
-        ("resources", Resource),
-        ("topics", Topic),
-        ("sections", Section),
-        ("roadmaps", Roadmap),
-    ):
+    retired = {}
+    for name, model in reversed(TABLES):  # children first, for symmetry with the old deletes
         keep = []
         for row in rows[name]:
             keep.append(row["id"])
-        removed[name] = await _delete_missing(db, model, keep)
+        retired[name] = await _retire_missing(db, model, keep, number)
 
-    number = 1 if newest is None else newest.number + 1
-    db.add(CatalogRelease(number=number, content_hash=content_hash, summary=content.counts(), note=note))
-    await db.commit()  # the deferred foreign key is checked here; readers switch to the new catalog
-    logger.info("Published catalog release %s (%s)", number, content.counts())
-    return ImportResult(changed=True, release=number, counts=content.counts(), removed=removed)
+    await _keep_retired_topics_with_their_section(db)
+    await _forget_bookmarks_of_retired(db, number)
+
+    db.add(
+        CatalogRelease(
+            number=number,
+            content_hash=content_hash,
+            summary=content.counts(),
+            note=note,
+            published_by=published_by,
+        )
+    )
+    await db.flush()
+    logger.info("Publishing catalog release %s (%s)", number, content.counts())
+    return ImportResult(
+        changed=True, release=number, counts=content.counts(), changed_rows=changed_rows, retired=retired
+    )
+
+
+async def import_content(
+    db: AsyncSession, content: Content, note: str | None = None, published_by: uuid.UUID | None = None
+) -> ImportResult:
+    """Publish `content` as the next release (or do nothing if it is unchanged), and COMMIT."""
+    result = await publish_content(db, content, note=note, published_by=published_by)
+    if result.changed:
+        await db.commit()  # the deferred foreign key is checked here; readers switch to the new catalog
+    else:
+        await db.rollback()  # releases the lock; nothing to publish
+    return result
+
+
+# ----------------------------------------------- the reverse: tables -> Content
+
+
+async def load_published_content(db: AsyncSession) -> Content | None:
+    """
+    The LIVE catalog (retired rows left out) as a Content object, exactly as
+    if it had been read from the files. The CMS starts its draft from it and
+    compares the draft with it (app/services/draft_service.py). None before
+    the first release.
+    """
+    if await newest_release(db) is None:
+        return None
+
+    def live(model):
+        return select(model).where(model.retired_in_release.is_(None)).order_by(model.sort_order, model.id)
+
+    roadmap_rows = list(await db.scalars(live(Roadmap)))
+    section_rows = list(await db.scalars(live(Section)))
+    topic_rows = list(await db.scalars(live(Topic)))
+    resource_rows = list(await db.scalars(live(Resource)))
+    challenge_rows = list(await db.scalars(live(Challenge)))
+
+    resources_by_topic: dict[str, list[dict]] = {}
+    for row in resource_rows:
+        resources_by_topic.setdefault(row.topic_id, []).append(
+            {
+                "id": row.id,
+                "title": row.title,
+                "type": row.type,
+                "url": row.url,
+                "source": row.source,
+                "description": row.description,
+            }
+        )
+    topics_by_section: dict[str, list[dict]] = {}
+    for row in topic_rows:
+        topics_by_section.setdefault(row.section_id, []).append(
+            {
+                "id": row.id,
+                "title": row.title,
+                "difficulty": row.difficulty,
+                "estimated_minutes": row.estimated_minutes,
+                "description": row.description,
+                "objectives": list(row.objectives),
+                "resources": resources_by_topic.get(row.id, []),
+            }
+        )
+    sections_by_roadmap: dict[str, list[dict]] = {}
+    for row in section_rows:
+        sections_by_roadmap.setdefault(row.roadmap_id, []).append(
+            {"id": row.id, "title": row.title, "topics": topics_by_section.get(row.id, [])}
+        )
+    roadmaps = []
+    for row in roadmap_rows:
+        roadmaps.append(
+            {
+                "id": row.id,
+                "title": row.title,
+                "category": row.category,
+                "description": row.description,
+                "sections": sections_by_roadmap.get(row.id, []),
+            }
+        )
+    challenges = []
+    for row in challenge_rows:
+        challenges.append(
+            {
+                "id": row.id,
+                "title": row.title,
+                "difficulty": row.difficulty,
+                "description": row.description,
+                "topic": row.topic_id,
+            }
+        )
+    return Content.model_validate({"roadmaps": roadmaps, "challenges": challenges})

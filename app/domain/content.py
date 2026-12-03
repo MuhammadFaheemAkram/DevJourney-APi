@@ -20,7 +20,9 @@ rarely. Keeping it as text files in the repository gives us, for free:
   - one source for every environment: dev, test and production load the
     same files, so they never drift apart;
   - tests: tests/test_content.py checks every file on every test run.
-Phase 4 adds editing through an admin API (a CMS) on top of this.
+Phase 4 adds editing through an admin API (a CMS): from then on the
+DATABASE draft is where editing happens, and these files are the bootstrap
+(scripts/import_content.py; see app/services/draft_service.py).
 
 WHAT IS CHECKED (errors name the file, so an editor can fix them)
   - the shape: unknown keys, missing keys and wrong types are refused
@@ -90,7 +92,14 @@ class ResourceContent(ContentModel):
         return value
 
 
-class TopicContent(ContentModel):
+# FIELDS vs CONTENT (Phase 4)
+# Each kind has a "Fields" model (its own fields only) and a "Content" model
+# (Fields + its children). The files and the full catalog use the Content
+# models; the CMS validates ONE draft entity at a time with the Fields
+# model (app/services/draft_service.py), then the whole draft with Content.
+
+
+class TopicFields(ContentModel):
     id: Slug
     title: Title
     difficulty: Difficulty
@@ -98,7 +107,6 @@ class TopicContent(ContentModel):
     estimated_minutes: int = Field(ge=5, le=600)
     description: Description
     objectives: list[Objective] = Field(min_length=1, max_length=6)
-    resources: list[ResourceContent] = Field(default_factory=list)
 
     @field_validator("objectives")
     @classmethod
@@ -112,25 +120,38 @@ class TopicContent(ContentModel):
         return value
 
 
-class SectionContent(ContentModel):
+class TopicContent(TopicFields):
+    resources: list[ResourceContent] = Field(default_factory=list)
+
+
+class SectionFields(ContentModel):
     id: Slug
     title: Title
+
+
+class SectionContent(SectionFields):
     topics: list[TopicContent] = Field(min_length=1)
 
 
-class RoadmapContent(ContentModel):
+class RoadmapFields(ContentModel):
     id: Slug
     title: Title
     category: RoadmapCategory
     description: Description
+
+
+class RoadmapContent(RoadmapFields):
     sections: list[SectionContent] = Field(min_length=1)
 
 
-class ChallengeContent(ContentModel):
+class ChallengeFields(ContentModel):
     id: Slug
     title: Title
     difficulty: Difficulty
     description: Description
+
+
+class ChallengeContent(ChallengeFields):
     # Optional: an algorithm classic ("Two Sum") belongs to no single topic.
     topic: Slug | None = None
 

@@ -18,6 +18,7 @@ Validation errors add the list of bad fields:
 The codes:
     VALIDATION_ERROR (422)  BUSINESS_RULE (422)  UNAUTHORIZED (401)  FORBIDDEN (403)
     NOT_FOUND (404)  METHOD_NOT_ALLOWED (405)  CONFLICT (409)  EMAIL_TAKEN (409)
+    PRECONDITION_FAILED (412)  PRECONDITION_REQUIRED (428)   (Phase 4: If-Match)
     RATE_LIMITED (429, with Retry-After)  SERVER_BUSY (503)  INTERNAL_ERROR (500)
 
 WHY SPECIFIC CODES? The phone shouldn't parse English text to know which
@@ -94,6 +95,27 @@ class EmailTakenError(ConflictError):
     """Sign-up with an email that already has an account."""
 
     code = "EMAIL_TAKEN"
+
+
+class PreconditionFailedError(AppError):
+    """
+    412: the If-Match / If-None-Match header doesn't hold. "You edited
+    version 3, but someone saved version 4 meanwhile": reload, then retry.
+    """
+
+    status_code = status.HTTP_412_PRECONDITION_FAILED
+    code = "PRECONDITION_FAILED"
+
+
+class PreconditionRequiredError(AppError):
+    """
+    428: this write needs an If-Match (or If-None-Match: *) header. Without
+    it, the server can't tell a careful edit from one that overwrites
+    someone else's work without having seen it (a "lost update").
+    """
+
+    status_code = status.HTTP_428_PRECONDITION_REQUIRED
+    code = "PRECONDITION_REQUIRED"
 
 
 class RateLimitedError(AppError):

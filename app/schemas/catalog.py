@@ -109,3 +109,78 @@ class CatalogResponse(CamelModel):
     roadmaps: list[RoadmapDetail]
     resources: list[ResourceResponse]
     challenges: list[ChallengeResponse]
+
+
+# ------------------------------------------------- GET /catalog/changes (Phase 4)
+# FLAT rows, one per table, exactly like the apps' local tables: each row
+# says who its parent is and where it sorts. An app applies a delta with
+# "insert or replace these rows, delete those ids", in one transaction.
+
+
+class RoadmapRow(CamelModel):
+    id: str
+    title: str
+    description: str
+    category: RoadmapCategory
+    sort_order: int
+
+
+class SectionRow(CamelModel):
+    id: str
+    roadmap_id: str
+    title: str
+    sort_order: int
+
+
+class TopicRow(CamelModel):
+    id: str
+    section_id: str
+    roadmap_id: str
+    title: str
+    description: str
+    difficulty: Difficulty
+    estimated_minutes: int
+    objectives: list[str]
+    sort_order: int = Field(description="Position in the whole roadmap (path order), not within the section.")
+
+
+class ResourceRow(ResourceResponse):
+    sort_order: int
+
+
+class ChallengeRow(ChallengeResponse):
+    sort_order: int
+
+
+class CatalogUpserts(CamelModel):
+    """Rows created or changed since your release: insert, or replace the row with the same id."""
+
+    roadmaps: list[RoadmapRow]
+    sections: list[SectionRow]
+    topics: list[TopicRow]
+    resources: list[ResourceRow]
+    challenges: list[ChallengeRow]
+
+
+class CatalogRemovals(CamelModel):
+    """Ids that left the catalog since your release: delete them (and anything of yours shown under them)."""
+
+    roadmaps: list[str]
+    sections: list[str]
+    topics: list[str]
+    resources: list[str]
+    challenges: list[str]
+
+
+class CatalogChangesResponse(CamelModel):
+    """
+    GET /catalog/changes?since=3: what changed between release 3 and the
+    newest one. Apply it, then remember `release` for the next call.
+    Computed values (section minutes, roadmap counts and hours) are NOT in
+    the rows: the app recomputes them, as it did before the server existed.
+    """
+
+    from_release: int = Field(description="The `since` you sent.")
+    release: int = Field(description="The release you have after applying this.")
+    upserts: CatalogUpserts
+    removals: CatalogRemovals

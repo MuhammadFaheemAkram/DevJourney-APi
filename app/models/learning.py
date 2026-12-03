@@ -33,10 +33,12 @@ What should happen to my data if editors remove a topic from the files?
     worth nothing, so it goes with it.
   - progress, events, notes, challenge attempts: RESTRICT. They are the
     learner's history and writing; deleting them silently would be data
-    loss. The importer refuses to remove a topic that has any, with a clear
-    message (app/services/catalog_import.py). Phase 4 adds RETIRING: the
-    topic leaves the catalog, its row stays, and the history keeps pointing
-    at it.
+    loss. Since Phase 4, a removed topic is RETIRED, never deleted
+    (app/services/catalog_import.py): it leaves the catalog, its row stays,
+    and the history keeps pointing at it. RESTRICT is the safety net that
+    makes the database refuse a delete if code ever tried one.
+  - (bookmarks of RETIRED topics are deleted by the publish itself: the
+    row they point at still exists, so CASCADE wouldn't fire.)
 Users: CASCADE everywhere (account deletion, Phase 7, removes everything).
 """
 

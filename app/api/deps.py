@@ -28,11 +28,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.exceptions import UnauthorizedError
+from app.core.exceptions import ForbiddenError, UnauthorizedError
 from app.core.security import InvalidTokenError, decode_access_token
-from app.models import User
+from app.models import User, UserRole
 from app.repositories import UserRepository
 from app.services import (
+    AdminService,
+    DraftService,
+    ReviewService,
     AuthService,
     BookmarkService,
     CatalogService,
@@ -78,6 +81,27 @@ async def get_current_user(
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]
+
+
+# ROLES (Phase 4): LEARNER < EDITOR < ADMIN. Each role can do everything the
+# ones before it can. Checked on the server for every request: hiding a
+# button in an admin screen is not security.
+ROLE_RANK = {UserRole.LEARNER: 0, UserRole.EDITOR: 1, UserRole.ADMIN: 2}
+
+
+def require_role(minimum: UserRole):
+    """A dependency factory: Depends(require_role(UserRole.EDITOR)) -> 403 for learners."""
+
+    async def check(user: CurrentUser) -> User:
+        if ROLE_RANK[user.role] < ROLE_RANK[minimum]:
+            raise ForbiddenError(f"This needs the {minimum.value} role.")
+        return user
+
+    return check
+
+
+EditorUser = Annotated[User, Depends(require_role(UserRole.EDITOR))]
+AdminUser = Annotated[User, Depends(require_role(UserRole.ADMIN))]
 
 
 async def get_installation_id(
@@ -156,3 +180,31 @@ NoteServiceDep = Annotated[NoteService, Depends(get_note_service)]
 LearnerViewServiceDep = Annotated[LearnerViewService, Depends(get_learner_view_service)]
 GoalServiceDep = Annotated[GoalService, Depends(get_goal_service)]
 InsightsServiceDep = Annotated[InsightsService, Depends(get_insights_service)]
+
+
+# Phase 4: the CMS. The role check IS the dependency: a learner never even
+# gets a service object.
+
+
+async def get_draft_service(db: DbSession, user: EditorUser) -> DraftService:
+    return DraftService(db, user)
+
+
+async def get_editor_review_service(db: DbSession, user: EditorUser) -> ReviewService:
+    """Submitting and reading reviews: editors and admins."""
+    return ReviewService(db, user)
+
+
+async def get_admin_review_service(db: DbSession, user: AdminUser) -> ReviewService:
+    """Approving, rejecting, publishing: admins only."""
+    return ReviewService(db, user)
+
+
+async def get_admin_service(db: DbSession, user: AdminUser) -> AdminService:
+    return AdminService(db, user)
+
+
+DraftServiceDep = Annotated[DraftService, Depends(get_draft_service)]
+EditorReviewServiceDep = Annotated[ReviewService, Depends(get_editor_review_service)]
+AdminReviewServiceDep = Annotated[ReviewService, Depends(get_admin_review_service)]
+AdminServiceDep = Annotated[AdminService, Depends(get_admin_service)]

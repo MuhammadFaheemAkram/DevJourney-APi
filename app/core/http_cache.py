@@ -60,6 +60,11 @@ def catalog_etag(release: int) -> str:
     return f'"catalog-r{release}-f{CATALOG_FORMAT}"'
 
 
+def catalog_changes_etag(since: int, release: int) -> str:
+    """GET /catalog/changes?since=N: the answer depends on BOTH numbers."""
+    return f'"catalog-changes-{since}-r{release}-f{CATALOG_FORMAT}"'
+
+
 def _opaque(tag: str) -> str:
     """W/"abc" -> "abc" (weak comparison ignores the W/ prefix)."""
     tag = tag.strip()
@@ -84,16 +89,16 @@ def if_none_match_matches(request: Request, etag: str) -> bool:
     return False
 
 
-def catalog_cache_headers(release: int) -> dict[str, str]:
+def catalog_cache_headers(release: int, etag: str | None = None) -> dict[str, str]:
     """The headers every catalog answer carries, the 200s AND the 304s."""
     return {
-        "ETag": catalog_etag(release),
+        "ETag": etag or catalog_etag(release),
         "Cache-Control": f"public, max-age={settings.catalog_max_age_seconds}",
         # Handy for the apps and for debugging: which release is this?
         "X-Catalog-Release": str(release),
     }
 
 
-def not_modified(release: int) -> Response:
+def not_modified(release: int, etag: str | None = None) -> Response:
     """304: no body, but the same validators (RFC 9110 15.4.5)."""
-    return Response(status_code=304, headers=catalog_cache_headers(release))
+    return Response(status_code=304, headers=catalog_cache_headers(release, etag))

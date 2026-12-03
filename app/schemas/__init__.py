@@ -2,6 +2,7 @@
 
 from app.schemas.auth import RefreshRequest, TokenResponse, UserRegister
 from app.schemas.catalog import (
+    CatalogChangesResponse,
     CatalogResponse,
     ChallengeResponse,
     ResourceResponse,
@@ -17,6 +18,7 @@ from app.schemas.me import MeResponse, MeUpdate
 from app.schemas.settings import SettingsResponse, SettingsUpdate
 
 __all__ = [
+    "CatalogChangesResponse",
     "CatalogResponse",
     "ChallengeResponse",
     "DeviceRegister",

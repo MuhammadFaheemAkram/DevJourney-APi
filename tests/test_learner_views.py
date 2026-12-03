@@ -3,7 +3,7 @@ The catalog WITH my state on it (/me/roadmaps), its fixed query count (no
 N+1), private caching headers, and the importer's history guard.
 """
 
-from app.domain.content import Content, ContentError
+from app.domain.content import Content
 from tests.conftest import API, publish
 from tests.test_catalog_import import edited, roadmap_dict
 
@@ -117,28 +117,25 @@ def without_room() -> Content:
     return edited(remove_room)
 
 
-async def test_removing_a_topic_with_learner_history_is_refused(user_client, published):
+async def test_removing_a_topic_with_learner_history_retires_it(user_client, published):
+    """Phases 1-3 refused this import; Phase 4 retires the topic and keeps the history."""
     await complete(user_client, "android-room")
-    try:
-        await publish(without_room())
-        raise AssertionError("the import should have been refused")
-    except ContentError as error:
-        assert len(error.problems) == 1
-        assert "android-room" in error.problems[0]
-    # Nothing was published: still release 1, Room still there.
-    response = await user_client.get(f"{API}/topics/android-room")
-    assert response.status_code == 200
-    assert response.headers["x-catalog-release"] == "1"
+    result = await publish(without_room())
+    assert result.release == 2
+    assert (await user_client.get(f"{API}/topics/android-room")).status_code == 404  # gone from the catalog
+    analytics = (await user_client.get(f"{API}/me/analytics", params={"range": "WEEK"})).json()
+    assert analytics["totals"]["topicsCompleted"] == 1  # you DID study it
+    assert analytics["completedTopicCount"] == 0  # but it no longer counts toward the 66
 
 
-async def test_removing_a_topic_that_is_only_bookmarked_works(user_client, published):
+async def test_removing_a_bookmarked_topic_drops_the_bookmark(user_client, published):
     await user_client.put(f"{API}/me/bookmarks/topics/android-room")
     result = await publish(without_room())
     assert result.release == 2
-    assert (await user_client.get(f"{API}/me/bookmarks")).json()["topics"] == []  # CASCADE
+    assert (await user_client.get(f"{API}/me/bookmarks")).json()["topics"] == []  # deleted with the retirement
 
 
-async def test_a_challenge_with_attempts_cannot_be_removed(user_client, published):
+async def test_a_challenge_with_attempts_is_retired(user_client, published):
     await user_client.put(
         f"{API}/me/challenges/ch-two-sum", json={"status": "IN_PROGRESS", "occurredAt": "2026-12-03T09:00:00Z"}
     )
@@ -150,10 +147,11 @@ async def test_a_challenge_with_attempts_cannot_be_removed(user_client, publishe
                 kept.append(challenge)
         data["challenges"] = kept
 
-    try:
-        await publish(edited(remove_two_sum))
-        raise AssertionError("the import should have been refused")
-    except ContentError as error:
-        assert "ch-two-sum" in error.problems[0]
-    still_there = (await user_client.get(f"{API}/challenges", params={"difficulty": "BEGINNER"})).json()
-    assert still_there[0]["id"] == "ch-two-sum"
+    result = await publish(edited(remove_two_sum))
+    assert result.retired["challenges"] == 1
+    remaining = (await user_client.get(f"{API}/challenges", params={"difficulty": "BEGINNER"})).json()
+    ids = []
+    for challenge in remaining:
+        ids.append(challenge["id"])
+    assert "ch-two-sum" not in ids
+

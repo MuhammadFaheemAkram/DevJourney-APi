@@ -2,7 +2,9 @@
 
 import uuid
 
-from pydantic import ConfigDict
+from pydantic import ConfigDict, Field
+
+from app.models.enums import UserRole
 
 from app.schemas.auth import DisplayName
 from app.schemas.common import CamelModel, UtcDateTime
@@ -14,6 +16,7 @@ class MeResponse(CamelModel):
     id: uuid.UUID
     email: str
     name: str
+    role: UserRole = Field(description="LEARNER, EDITOR or ADMIN (Phase 4): the apps show CMS screens only to the last two.")
     created_at: UtcDateTime
 
 

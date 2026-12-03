@@ -16,10 +16,11 @@ Phase 4 adds a role (learner / editor / admin) for the content tools.
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime, String
+from sqlalchemy import DateTime, Enum, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
+from app.models.enums import UserRole
 
 if TYPE_CHECKING:
     from app.models.user_settings import UserSettings
@@ -33,6 +34,13 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     email: Mapped[str] = mapped_column(String(320), unique=True)
     name: Mapped[str] = mapped_column(String(50))
     hashed_password: Mapped[str] = mapped_column(String(255))
+
+    # Phase 4: LEARNER / EDITOR / ADMIN (app/models/enums.py). Everyone signs
+    # up as a LEARNER; only an admin (or the scripts/set_role.py command for
+    # the very first admin) can promote someone.
+    role: Mapped[UserRole] = mapped_column(
+        Enum(UserRole, name="user_role"), default=UserRole.LEARNER, server_default=UserRole.LEARNER.value
+    )
 
     # A disabled account can't use the API (403), but its data is kept.
     disabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -189,3 +189,76 @@ LEFT JOIN events e ON e.local_date = d.day GROUP BY d.day ORDER BY d.day;
 
 ### Calendar vs rolling windows
 - Calendar (this week, this month) start on a boundary and fill up. Rolling (last 7 days) always cover N days.
+
+## Phase 4: Content Management and Releases (the CMS)
+
+### If-Match: no lost updates
+- Every editable row has a `version`; the ETag is `"v{version}"`.
+- Update: `If-Match: "v3"`. The version is still 3 → save as 4. It is 4 already → **412** (reload, re-apply, retry).
+- Create: `If-None-Match: *` → 412 if it already exists.
+- No header → **428 Precondition Required**: never let a client skip the check by accident.
+- Optimistic: no lock is held while a person edits; conflicts are found at save time.
+- Last write wins (Momentum, Phase 2 here) suits ONE person's data on several phones. If-Match suits SHARED data edited by several people.
+
+### One lock order
+- Every CMS write takes the same advisory lock first (`pg_advisory_xact_lock(4242)`), then the workspace row.
+- Same order everywhere = no deadlocks. One lock = the revision counter has no races.
+- `pg_advisory_xact_lock` is re-entrant within a transaction and released at COMMIT/ROLLBACK.
+
+### Reviews pinned to a revision
+- The draft has a `revision` (+1 on any change). A review stores the revision it was submitted at.
+- Approve and publish check "still the same revision?" → else 409 `REVIEW_STALE`.
+- What's published == what was reviewed. Four eyes: approver != submitter (403).
+
+### Retire, don't delete
+- Shared rows that users' data points at: set `retired_in_release = N`, keep the row.
+- Reads filter `retired_in_release IS NULL`. Foreign keys from history stay valid.
+- Clean up only what makes no sense any more (bookmarks), in the same transaction.
+- A retired id that comes back is un-retired by the upsert.
+
+### Conditional upsert
+```sql
+INSERT INTO topics (...) VALUES (...)
+ON CONFLICT (id) DO UPDATE SET title = excluded.title, ..., changed_in_release = 7
+WHERE topics.title IS DISTINCT FROM excluded.title OR ...;
+```
+- Unchanged rows are skipped: `rowcount` = rows really changed.
+- `IS DISTINCT FROM` treats NULL vs value as different (`!=` gives NULL, which is "not true").
+
+### Deltas
+- Stamp each row with the release that last changed it (`changed_in_release`, indexed).
+- `?since=N` → `WHERE changed_in_release > N`: live rows = upserts, retired rows = removals (tombstones in the same table).
+- `since` newer than the server → 409 `CATALOG_RESYNC` (download everything).
+- Read the release number and the rows in ONE REPEATABLE READ transaction.
+- Cache the answer per `(newest, since)`: it can never change.
+
+### Audit log
+- Add the audit row to the SAME session as the change: both commit or neither.
+- Append-only; before/after as JSONB; the request id links it to the logs.
+- Production: `REVOKE UPDATE, DELETE ON audit_log FROM app_user`.
+
+### Roles as dependencies
+```python
+def require_role(minimum):
+    async def check(user: CurrentUser) -> User:
+        if RANK[user.role] < RANK[minimum]: raise ForbiddenError(...)
+        return user
+    return check
+EditorUser = Annotated[User, Depends(require_role(UserRole.EDITOR))]
+```
+- The first admin comes from a script with database access (`scripts/set_role.py`), never from the API.
+- An admin can't change their own role (no locking out the last admin).
+
+### JSONB vs typed tables
+- Draft: read whole, validated by Pydantic, never queried by field → one generic JSONB table.
+- Published catalog: queried, joined, indexed → real columns.
+
+### Migrations: NOT NULL on existing rows
+- Add nullable → `UPDATE` a safe value → `ALTER … SET NOT NULL`.
+- Pick the safe side: "changed in the newest release" over-reports and never misses a change.
+- `op.add_column` doesn't create an ENUM type: create it first, then use `create_type=False`. Downgrade: `DROP TYPE`.
+- `alembic downgrade -1` goes back ONE revision from the CURRENT one: after a failed upgrade, that's the PREVIOUS phase's migration. Check `alembic current` first.
+
+### Positional order ripples
+- `sort_order` = position in the whole roadmap → inserting one topic re-numbers every later one, and each is a real change in the delta.
+- Fixes: gaps (10, 20, 30) or fractional keys ("a", "am", "b"): an insert touches one row.

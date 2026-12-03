@@ -99,6 +99,55 @@ class GoalMode(StrEnum):
     MINUTES = "MINUTES"
 
 
+class UserRole(StrEnum):
+    """
+    Who may do what (Phase 4):
+      LEARNER  the apps: their own progress, notes, goals (everyone starts here)
+      EDITOR   + edits the catalog DRAFT and submits it for review
+      ADMIN    + reviews, publishes releases, changes roles
+    """
+
+    LEARNER = "LEARNER"
+    EDITOR = "EDITOR"
+    ADMIN = "ADMIN"
+
+
+class DraftKind(StrEnum):
+    """The five kinds of catalog entity an editor can change (lower-case: they appear in URLs)."""
+
+    ROADMAP = "roadmap"
+    SECTION = "section"
+    TOPIC = "topic"
+    RESOURCE = "resource"
+    CHALLENGE = "challenge"
+
+
+class ReviewStatus(StrEnum):
+    """
+    A review is like a pull request for the whole draft:
+      SUBMITTED -> APPROVED -> PUBLISHED
+      SUBMITTED -> REJECTED
+      any open review -> SUPERSEDED when a newer one is submitted
+    """
+
+    SUBMITTED = "SUBMITTED"
+    APPROVED = "APPROVED"
+    REJECTED = "REJECTED"
+    PUBLISHED = "PUBLISHED"
+    SUPERSEDED = "SUPERSEDED"
+
+
+class AuditAction(StrEnum):
+    DRAFT_CREATED = "DRAFT_CREATED"
+    DRAFT_UPDATED = "DRAFT_UPDATED"
+    DRAFT_DELETED = "DRAFT_DELETED"
+    REVIEW_SUBMITTED = "REVIEW_SUBMITTED"
+    REVIEW_APPROVED = "REVIEW_APPROVED"
+    REVIEW_REJECTED = "REVIEW_REJECTED"
+    RELEASE_PUBLISHED = "RELEASE_PUBLISHED"
+    ROLE_CHANGED = "ROLE_CHANGED"
+
+
 class Platform(StrEnum):
     """Which app an installation is (app/models/device.py)."""
 

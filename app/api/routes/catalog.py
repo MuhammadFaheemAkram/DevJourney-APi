@@ -7,6 +7,7 @@ The PUBLIC catalog (under /api/v1, no login needed):
     GET /topics/{id}        one topic: objectives, resources, challenges, previous/next
     GET /resources          ?type=VIDEO&topicId=android-room
     GET /challenges         ?difficulty=BEGINNER&topicId=...
+    GET /catalog/changes    ?since=3: only what changed after release 3 (Phase 4)
 
 Every answer carries the same caching headers (app/core/http_cache.py):
 
@@ -20,6 +21,8 @@ HOW THE APPS USE IT (their 8A phases)
   - 304: nothing to do, the local copy is current;
   - 200: replace the local catalog tables in ONE transaction (as the demo
     seeders did), and save the new ETag.
+  Phase 4: an app that already has release N asks GET /catalog/changes?since=N
+  instead, and gets only the rows that changed (a typo fix = 1 row, not 60 KB).
 Everything else works offline from the local copy, as today.
 """
 
@@ -28,9 +31,16 @@ from typing import Annotated
 from fastapi import APIRouter, Query, Request, Response
 
 from app.api.deps import CatalogServiceDep
-from app.core.http_cache import catalog_cache_headers, catalog_etag, if_none_match_matches, not_modified
+from app.core.http_cache import (
+    catalog_cache_headers,
+    catalog_changes_etag,
+    catalog_etag,
+    if_none_match_matches,
+    not_modified,
+)
 from app.models import Difficulty, ResourceType
 from app.schemas import (
+    CatalogChangesResponse,
     CatalogResponse,
     ChallengeResponse,
     ResourceResponse,
@@ -63,6 +73,27 @@ async def read_catalog(request: Request, service: CatalogServiceDep):
         media_type="application/json",
         headers=catalog_cache_headers(snapshot.release),
     )
+
+
+@router.get("/catalog/changes", response_model=CatalogChangesResponse, responses=NOT_MODIFIED)
+async def read_catalog_changes(
+    request: Request,
+    service: CatalogServiceDep,
+    since: Annotated[int, Query(ge=0, description="The release you have (0 = nothing yet: everything).")],
+):
+    """
+    What changed after release `since`: rows to insert or replace, ids to
+    delete. Apply it in ONE local transaction, then keep `release`.
+
+    `since` = the newest release: empty lists (or 304 with the ETag).
+    **409** `CATALOG_RESYNC`: `since` is newer than the server's newest
+    release (a reset server): download `GET /catalog` instead.
+    """
+    release, body = await service.changes(since)
+    etag = catalog_changes_etag(since, release)
+    if if_none_match_matches(request, etag):
+        return not_modified(release, etag)
+    return Response(content=body, media_type="application/json", headers=catalog_cache_headers(release, etag))
 
 
 @router.get("/roadmaps", response_model=list[RoadmapSummary], responses=NOT_MODIFIED)

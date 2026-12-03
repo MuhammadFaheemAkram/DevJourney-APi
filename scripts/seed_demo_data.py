@@ -20,6 +20,13 @@ Demo data for trying the API and the apps.
        - "5 hours this week"        WEEKLY  MINUTES     (counted from the streak)
        - "2 challenges this month"  MONTHLY CHALLENGES  (0 so far)
        - "Read docs 3 times a week" WEEKLY  MANUAL      (1 so far)
+  5. creates the CMS demo accounts, if missing (Phase 4), same password:
+       editor@devjourney.app  "Demo Editor"  EDITOR  edits the draft, submits reviews
+       admin@devjourney.app   "Demo Admin"   ADMIN   approves and publishes
+     DEMO ONLY: a real server gets its first admin from scripts/set_role.py.
+
+The catalog step follows scripts/import_content.py's rule: it leaves the
+catalog alone while the CMS draft has unpublished edits.
 """
 
 import asyncio
@@ -35,15 +42,19 @@ from app.core.config import PROJECT_ROOT, settings
 from app.core.database import SessionLocal, engine
 from app.core.security import hash_password
 from app.domain.content import load_content
-from app.models import ChallengeStatus, Goal, GoalMode, GoalPeriod, LearningEvent, User, UserSettings
+from app.models import ChallengeStatus, Goal, GoalMode, GoalPeriod, LearningEvent, User, UserRole, UserSettings
 from app.schemas.insights import GoalProgressWrite, GoalWrite
 from app.schemas.learning import ChallengeAttemptUpdate, NoteWrite, TopicProgressBatch
 from app.services import BookmarkService, CatalogService, GoalService, NoteService, ProgressService
-from app.services.catalog_import import import_content
+from app.services.draft_service import DraftHasEditsError, publish_files
 
 DEMO_EMAIL = "demo@devjourney.app"
 DEMO_NAME = "Demo Learner"
 DEMO_TIME_ZONE = "Asia/Karachi"
+CMS_ACCOUNTS = (
+    ("editor@devjourney.app", "Demo Editor", UserRole.EDITOR),
+    ("admin@devjourney.app", "Demo Admin", UserRole.ADMIN),
+)
 
 
 async def seed_goals(session, user: User) -> None:
@@ -79,8 +90,23 @@ async def seed() -> None:
 
     content = load_content(PROJECT_ROOT / "content")
     async with SessionLocal() as session:
-        result = await import_content(session, content, note="Demo seed")
-        print(f"Catalog: release {result.release} ({'published' if result.changed else 'already current'})")
+        try:
+            result = await publish_files(session, content, note="Demo seed")
+            print(f"Catalog: release {result.release} ({'published' if result.changed else 'already current'})")
+        except DraftHasEditsError:
+            print("Catalog: left alone (the CMS draft has unpublished edits).")
+
+    async with SessionLocal() as session:
+        for email, name, role in CMS_ACCOUNTS:
+            if (await session.scalars(select(User).where(User.email == email))).first() is None:
+                account = User(
+                    email=email, name=name, role=role, hashed_password=await hash_password(settings.demo_user_password)
+                )
+                session.add(account)
+                await session.flush()
+                session.add(UserSettings(user_id=account.id, time_zone=DEMO_TIME_ZONE))
+                print(f"Created {email} ({role.value}).")
+        await session.commit()
 
     async with SessionLocal() as session:
         existing = (await session.scalars(select(User).where(User.email == DEMO_EMAIL))).first()

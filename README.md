@@ -7,10 +7,10 @@ The backend for the **DevJourney** learning-hub apps:
 It is the 6th backend in the series (after SpendWise, Evently, Momentum and ConnectHub). Like the last three, it is **async**: FastAPI, SQLAlchemy `AsyncSession`, asyncpg, PostgreSQL and Alembic. It runs on port **8008**.
 
 - Plan and phases: [docs/ROADMAP.md](docs/ROADMAP.md)
-- What each phase built: [Phase 1](docs/PHASE_1_SUMMARY.md), [Phase 2](docs/PHASE_2_SUMMARY.md), [Phase 3](docs/PHASE_3_SUMMARY.md)
+- What each phase built: [Phase 1](docs/PHASE_1_SUMMARY.md), [Phase 2](docs/PHASE_2_SUMMARY.md), [Phase 3](docs/PHASE_3_SUMMARY.md), [Phase 4](docs/PHASE_4_SUMMARY.md)
 - Every concept so far, in one place: [docs/LEARNING_NOTES.md](docs/LEARNING_NOTES.md)
 
-**Status:** Phases 1–3 of 8 are done: foundation, accounts, the published catalog; each learner's progress, bookmarks, notes and challenge attempts; goals, streaks, the dashboard and analytics. See the roadmap for what comes next.
+**Status:** Phases 1–4 of 8 are done: foundation, accounts, the published catalog; each learner's progress, bookmarks, notes and challenge attempts; goals, streaks, the dashboard and analytics; the CMS (drafts, review, publish, audit) and catalog deltas. See the roadmap for what comes next.
 
 ---
 
@@ -114,13 +114,29 @@ Publishing goes through one script:
 1. **Check** (`app/domain/content.py`). Pydantic validates every file: no unknown keys (a typo like `objective:` is caught), slug ids, `https://` links only, 1–6 objectives, ids unique across all files, challenges pointing at real topics. It reports **every** problem at once, each with its file name, like a compiler.
 2. **Compare.** The content gets a fingerprint (a SHA-256 hash of its normalized form). If it equals the newest release's fingerprint, nothing happens: running the import twice is safe.
 3. **Publish** (`app/services/catalog_import.py`), all in **one database transaction**:
-   - insert or update every row (`INSERT … ON CONFLICT DO UPDATE`);
-   - delete rows that are no longer in the files;
+   - insert or update every row that really changed (`INSERT … ON CONFLICT DO UPDATE … WHERE` a value differs), stamping it with the new release number;
+   - **retire** rows that are no longer in the content (never delete: learners' history points at them);
    - write a new numbered release (`catalog_releases`: 1, 2, 3 …).
 
    Apps reading during the publish see either the old catalog or the new one, never a half-written mix: PostgreSQL only shows a transaction's changes once it commits.
 
-A **release** is to the catalog what a version is to an app on the store: an immutable, numbered snapshot. Phase 4 adds an editor workflow (drafts, review, a diff preview) and "what changed since release N" deltas on top of this.
+A **release** is to the catalog what a version is to an app on the store: an immutable, numbered snapshot.
+
+**Editing through the API (the CMS, Phase 4).** Once editors work in the CMS, the **database draft** is where editing happens, and the files become the bootstrap:
+
+```
+editor   PUT /admin/draft/topic/android-room   If-Match: "v1"     edit (412 if someone saved first)
+editor   POST /admin/reviews                                       "please publish the draft at revision 7"
+admin    GET /admin/reviews/{id}                                   read the field-by-field diff
+admin    POST /admin/reviews/{id}/approve                          not their own submission (four eyes)
+admin    POST /admin/releases {reviewId}                           the draft becomes release N, atomically
+```
+
+- An edit made after the review makes it stale: what gets published is always exactly what was reviewed.
+- Every change lands in an append-only **audit log**, with before/after.
+- `import_content` refuses while the draft has unpublished edits; `--discard-draft` overrides that on purpose.
+- `scripts/set_role.py email ADMIN` makes the first admin.
+- The demo seed creates `editor@devjourney.app` and `admin@devjourney.app`.
 
 ### 6. How the apps download it: HTTP caching
 
@@ -139,6 +155,8 @@ GET /api/v1/catalog   If-None-Match: "catalog-r1-f1"
 - The app saves the ETag next to its local copy. On start or pull-to-refresh it sends it back. **304** means "you are up to date" (nothing to download); **200** means "here is the new release": replace the local catalog tables in one Room/SwiftData transaction.
 - `Cache-Control: public` lets a CDN or nginx cache it too (Phase 8).
 - On the server, each release is turned into JSON **once** and kept in memory, so serving the catalog costs one tiny query ("what is the newest release?"). A test counts the queries.
+
+**Deltas (Phase 4).** An app that already has release N asks `GET /catalog/changes?since=N` and gets only the rows that changed, plus the ids that were removed: 547 bytes for a one-topic edit instead of 31.7 KB. Every catalog row remembers the release that last changed it, so this is one indexed query per table.
 
 So the apps keep working fully offline, as today, and the network is only used to refresh the content.
 
@@ -168,7 +186,7 @@ python3.15 -m venv .venv
 .venv/bin/uvicorn app.main:app --reload --port 8008
 ```
 
-Then open http://127.0.0.1:8008/docs. The demo learner is `demo@devjourney.app`; the password is `DEMO_USER_PASSWORD` in `.env`. It has a 7-day learning streak, 8 completed Android topics (42%), bookmarks, two notes, Two Sum in progress and 4 goals (one done today).
+Then open http://127.0.0.1:8008/docs. The demo learner is `demo@devjourney.app`; the password is `DEMO_USER_PASSWORD` in `.env`. It has a 7-day learning streak, 8 completed Android topics (42%), bookmarks, two notes, Two Sum in progress and 4 goals (one done today). For the CMS, the seed also creates `editor@devjourney.app` (EDITOR) and `admin@devjourney.app` (ADMIN) with the same password. These are demo accounts only; a real server gets its first admin from `scripts/set_role.py`.
 
 Tests use their own database (`TEST_DATABASE_URL`):
 
@@ -199,6 +217,7 @@ Paths sit under `/api/v1` (except the health checks). Errors use one shape: `{"c
 | GET | `/catalog` | – | The whole published catalog (cached, see above) |
 | GET | `/roadmaps`, `/roadmaps/{id}` | – | Roadmap cards with computed counts and hours; one roadmap with sections and topics |
 | GET | `/topics/{id}` | – | One topic: objectives, resources, challenges, previous/next topic |
+| GET | `/catalog/changes?since=N` | – | Only what changed after release N (upserts + removals); 409 `CATALOG_RESYNC` |
 | GET | `/resources?type=&topicId=` | – | Resources, filtered |
 | GET | `/challenges?difficulty=&topicId=` | – | Challenges, filtered |
 | GET | `/health`, `/ready` (no `/api/v1` prefix) | – | Liveness; readiness checks the database |
@@ -216,6 +235,13 @@ Paths sit under `/api/v1` (except the health checks). Errors use one shape: `{"c
 | PUT | `/me/goals/{id}/progress` | ✓ | MANUAL goals: `{count, occurredAt}` |
 | GET | `/me/dashboard` | ✓ | Streak, today, active roadmap + next topic, recent notes, open challenges, goals |
 | GET | `/me/analytics?range=` | ✓ | `WEEK`, `MONTH`, `LAST_7_DAYS`, `LAST_30_DAYS`: every day + totals |
+| GET | `/admin/draft`, `/admin/draft/diff` | editor | The draft: revision, problems, what would change |
+| GET / PUT / DELETE | `/admin/draft/{kind}/{id}` | editor | Edit one roadmap / section / topic / resource / challenge (`If-Match`, `If-None-Match: *`) |
+| POST / GET | `/admin/reviews`, `/admin/reviews/{id}` | editor | Submit the draft; read reviews with their diff |
+| POST | `/admin/reviews/{id}/approve`, `/reject` | admin | Decide (never your own) |
+| POST | `/admin/releases` | admin | Publish an approved review |
+| GET / PUT | `/admin/users`, `/admin/users/{id}/role` | admin | Find accounts; change a role |
+| GET | `/admin/audit` | admin | Who changed what, newest first |
 
 **Offline writes (how the apps will use them):** the app updates its local database at once and queues the request in an outbox. The outbox sends it when online and retries on failure; that is safe because every write is idempotent and carries the time it happened on the phone. The server keeps the newest change per item, clamps future times to now, and refuses history writes older than 30 days (`OCCURRED_AT_TOO_OLD`).
 
@@ -230,19 +256,21 @@ app/
   main.py                  FastAPI app, middleware, error handlers, lifespan
   core/                    config, async database, security (JWT, argon2), errors,
                            request-id middleware, rate limits, clock, http_cache (ETag/304)
-  domain/                  pure rules, no database: content.py (the content files), client_time.py, periods.py
+  domain/                  pure rules, no database: content.py (the content files), content_diff.py,
+                           client_time.py, periods.py
   models/                  SQLAlchemy tables: accounts, catalog + releases, personal learning state
   schemas/                 Pydantic request/response shapes (camelCase on the wire)
   repositories/            small query helpers for users, tokens, devices
   services/                the use cases: auth, account/settings, devices,
                            catalog_import (publish), catalog_service (read + snapshot),
                            progress, bookmarks, notes, learner views (/me/roadmaps),
-                           goals, activity (streaks, per-day counts), insights (dashboard, analytics)
+                           goals, activity (streaks, per-day counts), insights (dashboard, analytics),
+                           draft_service + review_service + audit (the CMS)
   api/                     routes + dependencies (DbSession, CurrentUser, services)
 content/                   the catalog, as YAML (see "The catalog")
-scripts/                   import_content.py, seed_demo_data.py
+scripts/                   import_content.py, seed_demo_data.py, set_role.py
 alembic/                   migrations
-tests/                     143 tests against a real PostgreSQL test database
+tests/                     169 tests against a real PostgreSQL test database
 docs/                      roadmap, phase summaries, learning notes
 ```
 
@@ -263,7 +291,7 @@ The layers are the same as ConnectHub's: **route → service → repository/SQL 
 ## Design Decisions
 
 - **One merged catalog** for both apps (see above).
-- **Content as code (YAML in git)** instead of an admin UI first: reviewable diffs, history for free, no UI to build yet. Phase 4 adds the editor API.
+- **Content as code (YAML in git)** first: reviewable diffs, history for free, no UI to build. Phase 4 adds the editor API; from then on the database draft is where editing happens, and the files are the bootstrap.
 - **The publish is idempotent** (a content hash) and **serialized** (a PostgreSQL advisory lock, so two imports at once queue instead of both writing release N).
 - **A composite foreign key** `topics(section_id, roadmap_id) → sections(id, roadmap_id)`: the database itself refuses a topic whose roadmap disagrees with its section's. It is `DEFERRABLE INITIALLY DEFERRED` (checked at COMMIT), so moving a section to another roadmap in one import works.
 - **Objectives as a PostgreSQL `TEXT[]`** with `CHECK (cardinality BETWEEN 1 AND 6)`: a short ordered list that is always read with its topic doesn't need its own table.
@@ -274,7 +302,11 @@ The layers are the same as ConnectHub's: **route → service → repository/SQL 
 - **Last write wins by the phone's clock, per item** (Phase 2), with tombstones for uncompleted topics and deleted notes. Momentum's full sync engine isn't needed for these shapes.
 - **State + append-only history:** `topic_progress` for "now", `learning_events` for "what happened when" (streaks in Phase 3). Un-completing no longer erases a day.
 - **Two bookmark tables with real foreign keys** instead of Android's polymorphic `(targetId, targetType)`.
-- **Deleting catalog content never deletes learner history:** bookmarks cascade, but progress, events, notes and attempts block the import with a clear message (Phase 4 adds retiring).
+- **Removing catalog content never deletes learner history:** removed rows are **retired** (Phase 4). They leave the catalog and percentages, their rows stay for progress, events, notes and attempts, and only bookmarks on them are dropped.
+- **If-Match on every draft edit** (412 stale, 428 missing): no lost updates between editors. **Reviews are pinned to a draft revision**, and the approver can't be the submitter.
+- **One lock for every CMS write** (the publish advisory lock): no races on the draft revision, no deadlocks.
+- **The draft is JSONB, the published catalog is typed tables:** the draft is read whole and checked by the same Pydantic models as the files; the published catalog is what gets queried.
+- **`changed_in_release` on every catalog row** makes deltas one indexed query per table; retired rows are the tombstones.
 - **My roadmaps in 3 queries**, whatever the progress: the catalog from memory plus one `UNION ALL` for my state.
 - **Goals start over by themselves** (Phase 3): the current period is computed from now in the learner's time zone, and manual counts are stored per period. No midnight job.
 - **Goals can count automatically** (topics, challenges, minutes) from the history, next to manual goals.
@@ -296,3 +328,7 @@ The layers are the same as ConnectHub's: **route → service → repository/SQL 
 9. Create a DAILY TOPICS goal, complete a topic, then move the test clock past midnight (`frozen_clock.set(...)`). Which row was reset? (Trick question.)
 10. Run the streak query from `app/services/activity.py` in `psql` for the demo learner without the final `GROUP BY`. Look at the `island` column.
 11. Change the demo learner's time zone to `Pacific/Kiritimati` (UTC+14). Does the dashboard's `today` change? Do past learning days move? Why not?
+12. Log in as `editor@devjourney.app` and `admin@devjourney.app` in two Swagger tabs. Both load `android-room`, then both save. Which one gets 412, and what should its client do next?
+13. Delete a topic's resource in the draft, then the topic, submit, approve as the admin and publish. Call `/catalog/changes?since=<previous release>`. What's in `removals`? Does the demo learner's streak change?
+14. Insert a new topic at position 0 of a section and publish. How many topics does the delta contain, and why? (See "Future Improvements" in the Phase 4 summary.)
+15. Approve a review, then edit any draft entity, then publish. Which error do you get, and what would go wrong without it?
