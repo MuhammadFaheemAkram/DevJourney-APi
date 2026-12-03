@@ -199,7 +199,7 @@ All paths sit under `/api/v1`.
 
 ### Android integration (DevJourney Android, branch `feature/api-binding`)
 
-- **8A — accounts, catalog, personal state:**
+- **8A — accounts, catalog, personal state:** committed on Android `feature/api-binding` as a19f07c (`docs/PHASE_8A_SUMMARY.md`).
   - Retrofit, OkHttp, kotlinx-serialization, `INTERNET`, BuildConfig base URL, and auth ported from ConnectHub Android.
   - Room v2: catalog tables cached by release with delta sync, and user-state tables split from the catalog (migration 1 → 2).
   - An outbox (WorkManager, network constraint) for progress, bookmarks, notes and challenges; batch section complete; the Refresh button becomes a real delta sync.
