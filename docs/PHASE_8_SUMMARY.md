@@ -237,6 +237,8 @@ every process ──OTLP/HTTP (batched)──► Jaeger :4318 ──► UI :1668
 4. **A cached answer repeated someone else's request id.** Per-request headers must not be cached.
 5. **Editing `deploy/nginx.conf` didn't reach the container:** a single-file bind mount follows the inode, and the editor wrote a new file. `docker compose up -d --force-recreate proxy`.
 6. **The load script guessed a column** (`retired_at` instead of `retired_in_release`): scripts that talk SQL directly need the same care as the app.
+7. **Any client could pick its own IP (found later, by RoamReady's Phase 8, which copied this nginx.conf).** nginx APPENDED to the client's `X-Forwarded-For` (`$proxy_add_x_forwarded_for`), and Uvicorn (`--forwarded-allow-ips '*'`) takes the FIRST entry, so `X-Forwarded-For: 1.2.3.4` became the client's IP and every request got a fresh per-IP login limit. Fixed: `proxy_set_header X-Forwarded-For $remote_addr;` (overwrite). Checked on the Compose stack: 25 failed logins, each with a different spoofed header and a different email, answered 20 × 401 then 429 from #21 on; the old header shape (`10.88.N.1, <nginx>`), sent straight to a replica, got 25 × 401 and no 429.
+8. **A rolling restart of BOTH replicas can leave nginx no live upstream (also found by RoamReady).** A replica that refuses a connection is skipped for `fail_timeout`, 10 s by default. In RoamReady, Docker saw the restarted replica healthy after ~6 s, nginx still skipped it, and restarting the second one then gave 753 × 502 "no live upstreams". Our load test restarted only one replica, so it never showed. Fixed: `max_fails=1 fail_timeout=3s` on the upstream server (not re-measured here).
 
 ## Learning Checklist
 
