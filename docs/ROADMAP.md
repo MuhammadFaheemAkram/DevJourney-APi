@@ -209,10 +209,12 @@ All paths sit under `/api/v1`.
 
 ### iOS integration (DevJourney iOS, branch `feature/api-binding`)
 
-- **8A** and **8B** mirror Android:
+- **9A — accounts, catalog, personal state:** committed on iOS `feature/api-binding` as 5428992 (`docs/PHASE_9A_SUMMARY.md`).
   - APIClient, Keychain, AuthSession ported from ConnectHub iOS.
   - A SwiftData store v2 that splits catalog and user state, the outbox, and an Info.plist with `NSAllowsLocalNetworking`.
-  - Reminders stay local notifications driven by server settings, because iOS push can't be tested without APNs.
+- **9B — goals, insights, search, reminders:** committed on iOS `feature/api-binding` as 270d3f0 (`docs/PHASE_9B_SUMMARY.md`).
+  - Goals, account settings and my roadmap through the outbox; dashboard and analytics cached for offline; server search with a local fallback; export and account deletion.
+  - The Daily reminder stays a local notification driven by the account's settings, because this iPhone has no APNs/Firebase yet; the phone still registers with `PUT /me/devices`.
 
 ---
 
