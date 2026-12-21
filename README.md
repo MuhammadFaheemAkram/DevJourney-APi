@@ -242,6 +242,18 @@ docker run --rm -d --name jaeger-dev -p 16686:16686 -p 4318:4318 jaegertracing/j
 
 ---
 
+## Deployment (AWS EC2)
+
+Runs on the same EC2 instance as SpendWise and the other APIs: one Nginx site with HTTPS, one path per API. This API lives at **`https://<domain>/devjourney/`**, as the `devjourney-api` systemd service on `127.0.0.1:8008`, with the arq worker as `devjourney-worker` and the server's own Redis. One-time setup is `deploy/ec2/setup_server.sh`; after that every deploy (migrations, then the catalog from `content/`) is one command from your Mac:
+
+```bash
+ssh spendwise-ec2 'sudo bash /opt/devjourney/devjourney-api/deploy/ec2/deploy.sh'
+```
+
+Steps, the Neon URL change for asyncpg, push notifications and what runs compared with docker-compose.yml: **[docs/DEPLOY_EC2.md](docs/DEPLOY_EC2.md)**.
+
+---
+
 ## API
 
 Paths sit under `/api/v1` (except the health checks). Errors use one shape: `{"code", "detail", "errors"?, "requestId"}`.
@@ -339,9 +351,11 @@ scripts/                   import_content.py, seed_demo_data.py, set_role.py, me
                            fuzz_api.py + fuzz_baseline.json (Schemathesis), load_mixed.py
 alembic/                   migrations
 deploy/nginx.conf          the proxy: load balancing + the catalog cache
+deploy/ec2/                AWS EC2: setup_server.sh, deploy.sh, run.sh, systemd units (API + worker),
+                           Nginx files, secrets template
 Dockerfile, docker-compose.yml   one image; migrate, catalog, api x2, worker, proxy, db, redis, jaeger
 tests/                     325 tests against a real PostgreSQL test database (+ Hypothesis property tests)
-docs/                      roadmap, phase summaries, learning notes
+docs/                      roadmap, phase summaries, learning notes, DEPLOY_EC2
 ```
 
 The layers are the same as ConnectHub's: **route → service → repository/SQL → database**. Android analogy: route = the screen's ViewModel entry point, service = a use case, repository = a DAO.
