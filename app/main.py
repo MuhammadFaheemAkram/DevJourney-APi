@@ -65,3 +65,9 @@ register_exception_handlers(app)
 app.middleware("http")(request_context_middleware)
 app.include_router(health.router)
 app.include_router(api_router, prefix=settings.api_v1_prefix)
+
+# EC2, behind https://<domain>/<app>/: Swagger's Authorize posts to the login
+# URL under that prefix, not the site's root (app/core/openapi_paths.py).
+from app.core.openapi_paths import serve_openapi_with_prefix  # noqa: E402
+
+serve_openapi_with_prefix(app)
